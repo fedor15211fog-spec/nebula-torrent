@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Nebula Torrent</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============================ BOOT SPLASH ============================ -->
+<div id="boot" class="boot">
+  <div class="boot-orb">
+    <div class="boot-ring"></div>
+    <div class="boot-ring boot-ring-2"></div>
+    <div class="boot-core"></div>
+  </div>
+  <div class="boot-title">NEBULA</div>
+  <div class="boot-sub" id="bootSub">запуск движка…</div>
+</div>
+
+<!-- ============================ BACKGROUND ============================ -->
+<div id="bg" aria-hidden="true">
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+  <canvas id="stars"></canvas>
+  <div class="grid-lines"></div>
+  <div class="noise"></div>
+  <div class="vignette"></div>
+</div>
+
+<!-- ============================ APP ============================ -->
+<div id="app" class="app">
+
+  <!-- titlebar -->
+  <header class="titlebar pywebview-drag-region" id="titlebar">
+    <div class="brand">
+      <div class="brand-mark"><span></span></div>
+      <div class="brand-name">NEBULA</div>
+      <div class="brand-tag">torrent</div>
+    </div>
+    <div class="titlebar-spacer"></div>
+    <div class="titlebar-status">
+      <div class="tb-chip" id="tbDht" title="Узлы DHT — чем больше, тем быстрее находятся пиры">
+        <i class="dot"></i>DHT <b>—</b>
+      </div>
+      <div class="tb-chip" id="tbPort" title="Порт прослушивания и его доступность извне">
+        <i class="dot"></i>Порт <b>—</b>
+      </div>
+    </div>
+    <div class="titlebar-actions" id="titlebarActions">
+      <button class="win-btn" id="winMin" title="Свернуть" aria-label="Свернуть">
+        <svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg>
+      </button>
+      <button class="win-btn" id="winMax" title="Развернуть" aria-label="Развернуть">
+        <svg viewBox="0 0 24 24" class="ico-max"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+        <svg viewBox="0 0 24 24" class="ico-restore"><rect x="6" y="9" width="9" height="9" rx="1.5"/><path d="M9.5 6h7a1.5 1.5 0 0 1 1.5 1.5v7"/></svg>
+      </button>
+      <button class="win-btn win-close" id="winClose" title="Закрыть" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="layout">
+
+    <!-- ============================ SIDEBAR ============================ -->
+    <aside class="sidebar">
+      <button class="btn-add" id="btnAdd">
+        <span class="btn-add-glow"></span>
+        <span class="btn-add-icon">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        <span class="btn-add-text">Добавить торрент</span>
+        <kbd>Ctrl N</kbd>
+      </button>
+
+      <nav class="nav" id="nav">
+        <div class="nav-pill" id="navPill"></div>
+        <button class="nav-item is-active" data-filter="all">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+          <span>Все</span><span class="nav-count" data-count="all">0</span>
+        </button>
+        <button class="nav-item" data-filter="downloading">
+          <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg>
+          <span>Загружаются</span><span class="nav-count" data-count="downloading">0</span>
+        </button>
+        <button class="nav-item" data-filter="seeding">
+          <svg viewBox="0 0 24 24"><path d="M12 20V9m0 0l-4 4m4-4l4 4M5 5h14"/></svg>
+          <span>Раздаются</span><span class="nav-count" data-count="seeding">0</span>
+        </button>
+        <button class="nav-item" data-filter="completed">
+          <svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+          <span>Завершённые</span><span class="nav-count" data-count="completed">0</span>
+        </button>
+        <button class="nav-item" data-filter="paused">
+          <svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>
+          <span>На паузе</span><span class="nav-count" data-count="paused">0</span>
+        </button>
+      </nav>
+
+      <div class="side-block">
+        <div class="side-label">Хранилище</div>
+        <div class="storage-bar"><div class="storage-fill" id="storageFill"></div></div>
+        <div class="storage-text"><b id="diskFree">—</b> свободно из <span id="diskTotal">—</span></div>
+        <div class="storage-path" id="storagePath" title="">—</div>
+      </div>
+
+      <div class="side-block">
+        <div class="side-label">Сеть</div>
+        <div class="diag-row"><i class="dot" id="diagDhtDot"></i><span>DHT</span><b id="diagDht">—</b></div>
+        <div class="diag-row"><i class="dot" id="diagPortDot"></i><span>Порт</span><b id="diagPort">—</b></div>
+        <div class="diag-row"><i class="dot dot-violet"></i><span>Пиры</span><b id="diagPeers">0</b></div>
+        <div class="diag-row"><i class="dot dot-violet"></i><span>IP</span><b id="diagIp">—</b></div>
+      </div>
+
+      <div class="side-spacer"></div>
+
+      <div class="side-footer">
+        <button class="ghost-btn" id="btnSettings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.2M12 18.3v2.2M4.9 7.8l1.9 1.1M17.2 15.1l1.9 1.1M4.9 16.2l1.9-1.1M17.2 8.9l1.9-1.1"/></svg>
+          <span>Настройки</span>
+        </button>
+        <button class="ghost-btn" id="btnDiag" title="Проверка соединения">
+          <svg viewBox="0 0 24 24"><path d="M4 13a8 8 0 0 1 16 0M7.5 15.5a4.5 4.5 0 0 1 9 0"/><circle cx="12" cy="19" r="1.2" fill="currentColor" stroke="none"/></svg>
+          <span>Диагностика</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ============================ MAIN ============================ -->
+    <main class="main">
+      <section class="hero">
+        <div class="hero-speeds">
+          <div class="speed speed-down">
+            <div class="speed-label">
+              <svg viewBox="0 0 24 24"><path d="M12 4v14m0 0l-5-5m5 5l5-5"/></svg>
+              Скачивание
+            </div>
+            <div class="speed-value"><span id="globalDown">0</span><small id="globalDownUnit">B/s</small></div>
+          </div>
+          <div class="speed-divider"></div>
+          <div class="speed speed-up">
+            <div class="speed-label">
+              <svg viewBox="0 0 24 24"><path d="M12 20V6m0 0l-5 5m5-5l5 5"/></svg>
+              Отдача
+            </div>
+            <div class="speed-value"><span id="globalUp">0</span><small id="globalUpUnit">B/s</small></div>
+          </div>
+        </div>
+        <div class="hero-graph">
+          <canvas id="globalGraph"></canvas>
+          <div class="graph-legend"><span class="lg-down">↓ <b id="graphDown">0</b></span><span class="lg-up">↑ <b id="graphUp">0</b></span></div>
+        </div>
+        <div class="hero-meta">
+          <div class="meta-card">
+            <span class="meta-label">Активных</span>
+            <span class="meta-value" id="metaActive">0</span>
+          </div>
+          <div class="meta-card">
+            <span class="meta-label">Всего скачано</span>
+            <span class="meta-value" id="metaDownloaded">0 B</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="toolbar">
+        <label class="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+          <input id="search" type="text" placeholder="Поиск по названию…" spellcheck="false" autocomplete="off">
+          <button class="search-clear" id="searchClear" title="Очистить" hidden>
+            <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>
+          </button>
+        </label>
+        <div class="toolbar-spacer"></div>
+        <div class="select-wrap">
+          <select id="sort" class="select" title="Сортировка">
+            <option value="added">Сначала новые</option>
+            <option value="name">По названию</option>
+            <option value="progress">По прогрессу</option>
+            <option value="down">По скорости</option>
+            <option value="size">По размеру</option>
+          </select>
+          <svg class="select-arrow" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
+        </div>
+        <button class="tool-btn" id="btnPauseAll" title="Поставить всё на паузу">
+          <svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>
+        </button>
+        <button class="tool-btn" id="btnResumeAll" title="Возобновить всё">
+          <svg viewBox="0 0 24 24"><path d="M8 5.5l11 6.5-11 6.5z"/></svg>
+        </button>
+      </section>
+
+      <div class="list-wrap" id="listWrap">
+        <section class="torrent-list" id="list"></section>
+        <div class="empty" id="empty">
+          <div class="empty-orb">
+            <div class="empty-ring"></div>
+            <div class="empty-planet"></div>
+            <div class="empty-orbit"><i></i></div>
+          </div>
+          <h2 id="emptyTitle">Пока пусто</h2>
+          <p id="emptyText">Кинь сюда magnet-ссылку или .torrent — и начнём. <br>Или нажми <kbd>Ctrl N</kbd>.</p>
+          <button class="btn-primary" id="emptyAdd">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            Добавить торрент
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- ============================ DETAILS DRAWER ============================ -->
+    <aside class="details" id="details" aria-hidden="true">
+      <div class="details-inner">
+        <header class="details-head">
+          <div class="details-titles">
+            <div class="details-kicker" id="detState">—</div>
+            <div class="details-title" id="detName">—</div>
+          </div>
+          <button class="icon-btn" id="detClose" title="Закрыть (Esc)">
+            <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>
+          </button>
+        </header>
+
+        <div class="det-progress">
+          <div class="det-progress-head">
+            <span class="det-pct" id="detPct">0%</span>
+            <span class="det-size" id="detSize">0 B / 0 B</span>
+          </div>
+          <div class="bar"><div class="bar-fill" id="detBar"></div><div class="bar-shine"></div></div>
+          <div class="det-quick" id="detQuick">
+            <div><span>↓</span><b id="detDown">0 B/s</b></div>
+            <div><span>↑</span><b id="detUp">0 B/s</b></div>
+            <div><span>ETA</span><b id="detEta">—</b></div>
+            <div><span>Рейтинг</span><b id="detRatio">0.00</b></div>
+          </div>
+        </div>
+
+        <div class="piece-map" id="pieceMap" title="Карта частей: каждая клетка — кусок файла"></div>
+
+        <div class="det-folder">
+          <svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h3.5l2 2H18a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>
+          <div class="det-folder-info">
+            <span class="det-folder-label">Папка загрузки</span>
+            <span class="det-folder-path" id="detSavePath" title="Открыть папку">—</span>
+          </div>
+          <button class="ghost-btn det-folder-btn" id="detChangeFolder" title="Переместить торрент в другую папку">Изменить</button>
+        </div>
+
+        <div class="details-actions">
+          <button class="chip-btn" id="detTogglePause"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg><span>Пауза</span></button>
+          <button class="chip-btn" id="detBoost"><svg viewBox="0 0 24 24"><path d="M13 3L5 13h5l-1 8 8-10h-5z"/></svg><span>Трекеры</span></button>
+          <button class="chip-btn" id="detRecheck"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/></svg><span>Проверить</span></button>
+          <button class="chip-btn" id="detFolder"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h3.5l2 2H18a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg><span>Папка</span></button>
+          <button class="chip-btn chip-danger" id="detRemove"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg><span>Удалить</span></button>
+        </div>
+
+        <div class="tabs" id="detTabs">
+          <button class="tab is-active" data-tab="files">Файлы <span class="tab-badge" id="tabFilesCount">0</span></button>
+          <button class="tab" data-tab="peers">Пиры <span class="tab-badge" id="tabPeersCount">0</span></button>
+          <button class="tab" data-tab="trackers">Трекеры <span class="tab-badge" id="tabTrackersCount">0</span></button>
+          <div class="tab-ink" id="tabInk"></div>
+        </div>
+
+        <div class="det-body" id="detBody"></div>
+
+        <footer class="det-footer">
+          <label class="switch-row compact">
+            <span class="switch-text"><b>Последовательная загрузка</b><small>Сначала первые части файла</small></span>
+            <input type="checkbox" id="detSeq" class="switch-input">
+            <span class="switch"></span>
+          </label>
+        </footer>
+      </div>
+    </aside>
+
+  </div>
+</div>
+
+<!-- ============================ ADD MODAL ============================ -->
+<div class="overlay" id="addOverlay" hidden>
+  <div class="modal modal-add" role="dialog" aria-modal="true">
+    <header class="modal-head">
+      <div>
+        <div class="modal-kicker">новый торрент</div>
+        <h2>Добавить загрузку</h2>
+      </div>
+      <button class="icon-btn modal-close" data-close="addOverlay"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </header>
+
+    <div class="modal-tabs" id="addTabs">
+      <button class="mtab is-active" data-mtab="magnet">Magnet-ссылка</button>
+      <button class="mtab" data-mtab="file">.torrent файл</button>
+      <div class="mtab-ink" id="mtabInk"></div>
+    </div>
+
+    <div class="modal-body">
+      <div class="mpane is-active" data-mpane="magnet">
+        <div class="field-label-row">
+          <label class="field-label" for="magnetInput">Ссылки (можно несколько, по одной в строке)</label>
+          <button class="mini-link" id="magnetPaste" type="button">Вставить из буфера</button>
+        </div>
+        <textarea id="magnetInput" class="textarea" spellcheck="false" placeholder="magnet:?xt=urn:btih:…&#10;magnet:?xt=urn:btih:…"></textarea>
+        <div class="field-hint">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></svg>
+          К каждой ссылке автоматически добавятся публичные трекеры, DHT и обмен пирами (PEX) — обычно это и решает «не подключается к пирам».
+        </div>
+      </div>
+
+      <div class="mpane" data-mpane="file">
+        <button class="dropzone" id="torrentDrop" type="button">
+          <div class="dropzone-icon">
+            <svg viewBox="0 0 24 24"><path d="M12 16V5m0 0L8 9m4-4l4 4M5 19h14"/></svg>
+          </div>
+          <div class="dropzone-title">Перетащи .torrent сюда</div>
+          <div class="dropzone-sub">или нажми, чтобы выбрать файл</div>
+        </button>
+        <div class="picked-files" id="pickedFiles"></div>
+      </div>
+
+      <div class="mpane-folder">
+        <label class="field-label">Сохранить в</label>
+        <div class="folder-row">
+          <div class="folder-path" id="addSavePath" title="">—</div>
+          <button class="ghost-btn" id="addPickFolder">Изменить</button>
+        </div>
+      </div>
+    </div>
+
+    <footer class="modal-foot">
+      <div class="modal-error" id="addError"></div>
+      <button class="btn-ghost" data-close="addOverlay">Отмена</button>
+      <button class="btn-primary" id="addSubmit">
+        <span class="btn-label">Добавить</span>
+        <span class="spinner" hidden></span>
+      </button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============================ SETTINGS MODAL ============================ -->
+<div class="overlay" id="settingsOverlay" hidden>
+  <div class="modal modal-settings" role="dialog" aria-modal="true">
+    <header class="modal-head">
+      <div>
+        <div class="modal-kicker">конфигурация</div>
+        <h2>Настройки</h2>
+      </div>
+      <button class="icon-btn modal-close" data-close="settingsOverlay"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </header>
+
+    <div class="modal-body settings-body">
+      <section class="settings-section">
+        <h3>Папка загрузок</h3>
+        <div class="folder-row">
+          <div class="folder-path" id="setDownloadDir" title="">—</div>
+          <button class="ghost-btn" id="setPickFolder">Изменить</button>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h3>Скорость и соединения</h3>
+        <div class="settings-grid">
+          <label class="field">
+            <span>Порт прослушивания</span>
+            <input type="number" id="setPort" min="1024" max="65535" step="1">
+          </label>
+          <label class="field">
+            <span>Лимит соединений</span>
+            <input type="number" id="setMaxConn" min="50" max="5000" step="10">
+          </label>
+          <label class="field">
+            <span>Лимит ↓, КБ/с <em>0 = безлимит</em></span>
+            <input type="number" id="setMaxDown" min="0" step="50">
+          </label>
+          <label class="field">
+            <span>Лимит ↑, КБ/с <em>0 = безлимит</em></span>
+            <input type="number" id="setMaxUp" min="0" step="50">
+          </label>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h3>Поиск пиров</h3>
+        <div class="switch-list">
+          <label class="switch-row">
+            <span class="switch-text"><b>DHT</b><small>Децентрализованный поиск пиров без трекеров</small></span>
+            <input type="checkbox" id="setDht" class="switch-input"><span class="switch"></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-text"><b>Локальный поиск (LSD)</b><small>Находить пиров в твоей локальной сети</small></span>
+            <input type="checkbox" id="setLsd" class="switch-input"><span class="switch"></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-text"><b>UPnP</b><small>Автоматически открывать порт на роутере</small></span>
+            <input type="checkbox" id="setUpnp" class="switch-input"><span class="switch"></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-text"><b>NAT-PMP</b><small>То же самое для роутеров Apple / совместимых</small></span>
+            <input type="checkbox" id="setNatpmp" class="switch-input"><span class="switch"></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-text"><b>Шифрование соединений</b><small>Обходить блокировки провайдера, если он режет BitTorrent</small></span>
+            <input type="checkbox" id="setEnc" class="switch-input"><span class="switch"></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-text"><b>Публичные трекеры</b><small>Добавлять список рабочих трекеров к каждому магниту</small></span>
+            <input type="checkbox" id="setPublic" class="switch-input"><span class="switch"></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-text"><b>Последовательная загрузка</b><small>Для новых торрентов: качать части по порядку</small></span>
+            <input type="checkbox" id="setSeq" class="switch-input"><span class="switch"></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="settings-section diag-section">
+        <h3>Состояние соединения</h3>
+        <div class="diag-grid">
+          <div class="diag-card"><span>DHT узлов</span><b id="setDiagDht">—</b></div>
+          <div class="diag-card"><span>Порт</span><b id="setDiagPort">—</b></div>
+          <div class="diag-card"><span>Входящие</span><b id="setDiagIncoming">—</b></div>
+          <div class="diag-card"><span>Внешний IP</span><b id="setDiagIp">—</b></div>
+        </div>
+        <div class="diag-note" id="setDiagNote">—</div>
+        <button class="ghost-btn" id="setReopenPorts">Переоткрыть порты (UPnP / NAT-PMP)</button>
+      </section>
+    </div>
+
+    <footer class="modal-foot">
+      <div class="modal-error" id="setError"></div>
+      <button class="btn-ghost" data-close="settingsOverlay">Отмена</button>
+      <button class="btn-primary" id="setSave"><span class="btn-label">Сохранить</span><span class="spinner" hidden></span></button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============================ DIAGNOSTICS MODAL ============================ -->
+<div class="overlay" id="diagOverlay" hidden>
+  <div class="modal modal-diag" role="dialog" aria-modal="true">
+    <header class="modal-head">
+      <div>
+        <div class="modal-kicker">почему нет пиров?</div>
+        <h2>Диагностика соединения</h2>
+      </div>
+      <button class="icon-btn modal-close" data-close="diagOverlay"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </header>
+    <div class="modal-body">
+      <div class="diag-checks" id="diagChecks"></div>
+      <div class="diag-tips">
+        <h3>Если пиров всё равно нет</h3>
+        <ul>
+          <li><b>Проверь, жив ли торрент:</b> у свежего релиза должны быть сиды. Если сидов 0 — качать физически не с кого, никакие трекеры не помогут.</li>
+          <li><b>Провайдер режет BitTorrent:</b> включи «Шифрование соединений» в настройках.</li>
+          <li><b>Закрытый порт:</b> включи UPnP/NAT-PMP или пробрось порт вручную в роутере на свой ПК.</li>
+          <li><b>VPN / антивирус / файрвол:</b> добавь исключение для Python и порта прослушивания.</li>
+          <li><b>Трекеры:</b> нажми «Трекеры» в карточке торрента — Nebula добавит рабочие публичные трекеры и переанонсирует.</li>
+        </ul>
+      </div>
+      <div class="diag-trackers" id="diagTrackers"></div>
+    </div>
+    <footer class="modal-foot">
+      <button class="btn-ghost" data-close="diagOverlay">Закрыть</button>
+      <button class="btn-primary" id="diagReopen"><span class="btn-label">Переоткрыть порты</span></button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============================ CONFIRM DIALOG ============================ -->
+<div class="overlay" id="confirmOverlay" hidden>
+  <div class="modal modal-confirm" role="alertdialog" aria-modal="true">
+    <div class="confirm-icon">
+      <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>
+    </div>
+    <h2 id="confirmTitle">Удалить торрент?</h2>
+    <p id="confirmText">—</p>
+    <div class="confirm-actions">
+      <button class="btn-ghost" data-close="confirmOverlay">Отмена</button>
+      <button class="btn-warn" id="confirmKeep">Убрать из списка</button>
+      <button class="btn-danger" id="confirmDelete">Удалить с файлами</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ DROP OVERLAY ============================ -->
+<div class="drop-overlay" id="dropOverlay">
+  <div class="drop-overlay-inner">
+    <div class="drop-overlay-icon">
+      <svg viewBox="0 0 24 24"><path d="M12 16V5m0 0L8 9m4-4l4 4M5 19h14"/></svg>
+    </div>
+    <div class="drop-overlay-title">Отпускай — добавим</div>
+    <div class="drop-overlay-sub">.torrent файлы или magnet-ссылка из буфера</div>
+  </div>
+</div>
+
+<div class="demo-banner" id="demoBanner" hidden>
+  <i class="dot amber"></i>
+  <span>Демо-режим: движок не запущен. Для настоящей загрузки запусти <b>run.bat</b> или <code>python main.py</code></span>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="js/util.js"></script>
+<script src="js/graph.js"></script>
+<script src="js/cards.js"></script>
+<script src="js/details.js"></script>
+<script src="js/modals.js"></script>
+<script src="js/demo.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

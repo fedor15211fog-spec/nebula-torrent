@@ -1,0 +1,2 @@
+libtorrent>=2.1.0
+pywebview>=6.0
