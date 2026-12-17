@@ -117,6 +117,45 @@ def _is_lan_ip(addr: str) -> bool:
     return False
 
 
+def _resume_has_data(raw: bytes) -> bool:
+    """Does this resume blob contain at least one verified/downloaded piece?
+
+    A resume file written right after adding a torrent (or while it is still
+    checking) has an all-zero piece bitfield.  Trusting it makes libtorrent
+    download everything again even when the files are already on disk.
+    """
+    try:
+        data = lt.bdecode(raw)
+        if not isinstance(data, dict):
+            return True
+        pieces = data.get(b"pieces") or b""
+        if any(pieces):
+            return True
+        return int(data.get(b"total_downloaded") or 0) > 0
+    except Exception:
+        return True
+
+
+def _torrent_files_present(handle: Any, save_path: str) -> bool:
+    """True if the torrent's top-level file/folder already exists and is not empty."""
+    try:
+        name = str(handle.status().name or "").strip()
+    except Exception:
+        return False
+    if not name:
+        return False
+    try:
+        root = Path(save_path) / name
+        if root.is_file():
+            return root.stat().st_size > 0
+        if root.is_dir():
+            for _child in root.iterdir():
+                return True
+    except Exception:
+        pass
+    return False
+
+
 class TorrentEntry:
     __slots__ = ("handle", "added_at", "magnet", "sequential", "last_kick")
 
@@ -146,6 +185,14 @@ class TorrentEngine:
         self._event_seq = 0
         self._port_status: dict[str, Any] = {"mapped": False, "external_port": 0, "message": ""}
         self._resume_buffers: dict[str, bytes] = {}
+        self._resume_changed = False
+        self._last_resume_write = 0.0
+        self._recheck_pending: set[str] = set()
+        # key -> time when we started holding its resume blob during a file
+        # check.  Keeps the "no pieces" blob on disk until the check finishes,
+        # so a reboot in the middle of a check starts the check again instead
+        # of trusting a half-verified bitfield.
+        self._check_hold: dict[str, float] = {}
         self.external_ip = ""
         self._last_autosave = time.time()
         self._dirty = False
@@ -222,7 +269,7 @@ class TorrentEngine:
             try:
                 buf = base64.b64decode(item["resume"])
                 params = lt.read_resume_data(buf)
-                save_path = item.get("save_path") or self.config["download_dir"]
+                save_path = str(item.get("save_path") or self.config["download_dir"])
                 Path(save_path).mkdir(parents=True, exist_ok=True)
                 params.save_path = save_path
                 handle = self.session.add_torrent(params)
@@ -232,6 +279,33 @@ class TorrentEngine:
                 if entry.sequential:
                     handle.set_sequential_download(True)
                 self._entries[key] = entry
+                self._resume_buffers[key] = buf
+
+                # A crash can leave a resume blob with no pieces (or even no
+                # metadata) even though the files are already on disk.
+                # Recheck instead of downloading hundreds of gigabytes again.
+                if not _resume_has_data(buf):
+                    has_meta = False
+                    try:
+                        has_meta = bool(handle.status().has_metadata)
+                    except Exception:
+                        pass
+                    if not has_meta:
+                        # Metadata will arrive a bit later; verify the files then.
+                        self._recheck_pending.add(key)
+                        self._check_hold[key] = time.time()
+                    elif _torrent_files_present(handle, save_path):
+                        self._check_hold[key] = time.time()
+                        try:
+                            handle.force_recheck()
+                            name = handle.status().name or key[:16]
+                            self._emit(
+                                "info",
+                                "Проверяю уже скачанные файлы",
+                                f"{name}: файлы найдены на диске — сверяю их, чтобы не качать заново.",
+                            )
+                        except Exception:
+                            self._check_hold.pop(key, None)
             except Exception:
                 continue
 
@@ -270,6 +344,10 @@ class TorrentEngine:
                     except Exception:
                         name = ""
                     self._emit("success", "Загрузка завершена", name or "Торрент скачан полностью.")
+                    try:
+                        alert.handle.save_resume_data(lt.save_resume_flags_t.save_info_dict)
+                    except Exception:
+                        pass
                 elif isinstance(alert, lt.file_error_alert):
                     self._emit("error", "Ошибка файла", str(alert.message()))
                 elif isinstance(alert, lt.metadata_failed_alert):
@@ -277,13 +355,20 @@ class TorrentEngine:
                 elif isinstance(alert, lt.save_resume_data_alert):
                     try:
                         key = _hash_from(alert.handle.status().info_hashes)
-                        self._resume_buffers[key] = bytes(lt.write_resume_data_buf(alert.params))
+                        if key not in self._check_hold:
+                            self._resume_buffers[key] = bytes(lt.write_resume_data_buf(alert.params))
+                            self._resume_changed = True
                     except Exception:
                         pass
                 elif isinstance(alert, lt.listen_failed_alert):
                     self._emit("error", "Не удалось открыть порт прослушки", str(alert.message()))
             except Exception:
                 continue
+        # Persist progress shortly after resume data arrives, so a sudden
+        # reboot / power loss can only lose the last few seconds.
+        if self._resume_changed and time.time() - self._last_resume_write >= 2.0:
+            self._resume_changed = False
+            self._write_resume_file()
 
     # -- lookups ------------------------------------------------------------
 
@@ -408,11 +493,15 @@ class TorrentEngine:
             entry = self._entries.pop(key, None)
             if entry is None:
                 return
+            self._resume_buffers.pop(key, None)
+            self._recheck_pending.discard(key)
+            self._check_hold.pop(key, None)
             try:
                 flags = lt.options_t.delete_files if delete_files else 0
                 self.session.remove_torrent(entry.handle, flags)
             except Exception:
                 pass
+            self._write_resume_file()
             self._dirty = True
 
     def recheck(self, key: str) -> None:
@@ -618,6 +707,34 @@ class TorrentEngine:
                             pass
                 except Exception:
                     continue
+                if key in self._recheck_pending:
+                    try:
+                        st = entry.handle.status()
+                        if st.has_metadata:
+                            self._recheck_pending.discard(key)
+                            sp = str(st.save_path or self.config["download_dir"])
+                            if _torrent_files_present(entry.handle, sp):
+                                self._check_hold[key] = time.time()
+                                entry.handle.force_recheck()
+                                self._emit(
+                                    "info",
+                                    "Проверяю уже скачанные файлы",
+                                    f"{st.name or key[:16]}: файлы найдены на диске — сверяю их, чтобы не качать заново.",
+                                )
+                            else:
+                                self._check_hold.pop(key, None)
+                    except Exception:
+                        self._recheck_pending.discard(key)
+                        self._check_hold.pop(key, None)
+                held_since = self._check_hold.get(key)
+                if held_since is not None and key not in self._recheck_pending and now - held_since >= 0.6:
+                    try:
+                        cstate = _state_name(entry.handle.status())
+                    except Exception:
+                        cstate = "checking"
+                    if cstate not in ("checking", "metadata", "queued"):
+                        self._check_hold.pop(key, None)
+                        self._dirty = True
                 torrents.append(item)
                 total_down += item["down"]
                 total_up += item["up"]
@@ -874,40 +991,24 @@ class TorrentEngine:
 
     # -- persistence --------------------------------------------------------
 
-    def _maybe_autosave(self, now: float) -> None:
-        if not self._dirty or now - self._last_autosave < 45:
-            return
-        self._last_autosave = now
-        self._dirty = False
-        try:
-            for entry in self._entries.values():
-                entry.handle.save_resume_data()
-        except Exception:
-            pass
+    RESUME_AUTOSAVE_INTERVAL = 15.0
 
-    def save_state(self, wait: float = 4.0) -> None:
-        """Ask libtorrent for resume data and write it to disk."""
+    def _write_resume_file(self) -> bool:
+        """Atomically persist every torrent's latest known resume blob."""
         with self._lock:
-            entries = dict(self._entries)
-            keys_by_handle = {}
-            for key, entry in entries.items():
+            if not self._entries:
                 try:
-                    entry.handle.save_resume_data()
-                    keys_by_handle[int(entry.handle.id())] = key
+                    atomic_write(
+                        self.RESUME_FILE,
+                        json.dumps({"version": 1, "torrents": []}, ensure_ascii=False),
+                    )
+                    self._last_resume_write = time.time()
+                    self._resume_changed = False
+                    return True
                 except Exception:
-                    pass
-            deadline = time.time() + wait
-            pending = set(keys_by_handle.values())
-            while pending and time.time() < deadline:
-                self._drain_alerts()
-                for key in list(pending):
-                    if key in self._resume_buffers:
-                        pending.discard(key)
-                if pending:
-                    time.sleep(0.05)
-
+                    return False
             torrents = []
-            for key, entry in entries.items():
+            for key, entry in self._entries.items():
                 buf = self._resume_buffers.get(key)
                 if not buf:
                     continue
@@ -925,14 +1026,62 @@ class TorrentEngine:
                         "sequential": entry.sequential,
                     }
                 )
+            if not torrents:
+                return False
             try:
                 atomic_write(
                     self.RESUME_FILE,
                     json.dumps({"version": 1, "torrents": torrents}, ensure_ascii=False),
                 )
+                self._last_resume_write = time.time()
+                self._resume_changed = False
+                return True
+            except Exception:
+                return False
+
+    def _maybe_autosave(self, now: float) -> None:
+        """Ask libtorrent for fresh resume data every 15s.
+
+        The alerts are written to disk by _drain_alerts(), so progress survives
+        a crash / power loss instead of only being saved on a clean exit.
+        """
+        if not self._entries:
+            return
+        if not self._dirty and now - self._last_autosave < self.RESUME_AUTOSAVE_INTERVAL:
+            return
+        self._last_autosave = now
+        self._dirty = False
+        for entry in list(self._entries.values()):
+            try:
+                # save_info_dict embeds the .torrent metadata so after a reboot
+                # we can verify existing files without fetching metadata again.
+                entry.handle.save_resume_data(lt.save_resume_flags_t.save_info_dict)
             except Exception:
                 pass
-            self._resume_buffers.clear()
+
+    def save_state(self, wait: float = 4.0) -> None:
+        """Ask libtorrent for resume data and write it to disk."""
+        with self._lock:
+            entries = dict(self._entries)
+            keys_by_handle = {}
+            for key, entry in entries.items():
+                try:
+                    entry.handle.save_resume_data(lt.save_resume_flags_t.save_info_dict)
+                    keys_by_handle[int(entry.handle.id())] = key
+                except Exception:
+                    pass
+            before = {key: self._resume_buffers.get(key) for key in entries}
+            deadline = time.time() + wait
+            pending = set(keys_by_handle.values())
+            while pending and time.time() < deadline:
+                self._drain_alerts()
+                for key in list(pending):
+                    if self._resume_buffers.get(key) is not before.get(key):
+                        pending.discard(key)
+                if pending:
+                    time.sleep(0.05)
+
+            self._write_resume_file()
             self.config.save()
             self.save_dht_state()
 

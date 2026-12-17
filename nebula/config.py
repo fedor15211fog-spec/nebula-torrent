@@ -51,6 +51,12 @@ class Config:
             pass
         except Exception:
             pass
+        for key, minimum in (("window_width", 1000), ("window_height", 660)):
+            try:
+                if int(self.data.get(key, 0)) < minimum or int(self.data.get(key, 0)) > 10000:
+                    self.data[key] = DEFAULTS[key]
+            except Exception:
+                self.data[key] = DEFAULTS[key]
         Path(self.data["download_dir"]).mkdir(parents=True, exist_ok=True)
 
     def save(self) -> None:
@@ -87,8 +93,10 @@ class Config:
                     value = max(1024, min(65535, value))
                 elif key in ("max_download_kb", "max_upload_kb", "max_connections"):
                     value = max(0, value)
-                elif key in ("window_width", "window_height"):
-                    value = max(640, value)
+                elif key == "window_width":
+                    value = max(1000, min(10000, value))
+                elif key == "window_height":
+                    value = max(660, min(10000, value))
                 elif key == "download_dir":
                     value = str(Path(value).expanduser())
                     Path(value).mkdir(parents=True, exist_ok=True)

@@ -101,8 +101,14 @@ def main() -> int:
             return
         closing.set()
         try:
-            config["window_width"] = int(window.width or config["window_width"])
-            config["window_height"] = int(window.height or config["window_height"])
+            w = int(window.width or 0)
+            h = int(window.height or 0)
+            # A minimized / collapsed window can report absurd sizes (e.g. 160x28)
+            # which would then be restored as a tiny unusable window next launch.
+            if 1000 <= w <= 10000:
+                config["window_width"] = w
+            if 660 <= h <= 10000:
+                config["window_height"] = h
         except Exception:
             pass
         log("closing: saving state")
