@@ -213,7 +213,7 @@ class TorrentEngine:
             "enable_upnp": bool(cfg["upnp"]),
             "enable_natpmp": bool(cfg["natpmp"]),
             "allow_multiple_connections_per_ip": False,
-            "connections_limit": max(100, int(cfg["max_connections"])),
+            "connections_limit": max(50, min(5000, int(cfg["max_connections"]))),
             "active_downloads": 12,
             "active_seeds": 12,
             "active_limit": 32,
@@ -584,7 +584,7 @@ class TorrentEngine:
             if data["max_upload_kb"] != old["max_upload_kb"]:
                 pack["upload_rate_limit"] = int(data["max_upload_kb"]) * 1024
             if data["max_connections"] != old["max_connections"]:
-                pack["connections_limit"] = max(100, int(data["max_connections"]))
+                pack["connections_limit"] = max(50, min(5000, int(data["max_connections"])))
             if bool(data["dht"]) != bool(old["dht"]):
                 pack["enable_dht"] = bool(data["dht"])
             if bool(data["lsd"]) != bool(old["lsd"]):

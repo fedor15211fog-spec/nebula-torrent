@@ -40,6 +40,23 @@ class Config:
         self.data: dict[str, Any] = dict(DEFAULTS)
         self.load()
 
+    @staticmethod
+    def _clamp(key: str, value: Any) -> Any:
+        try:
+            if key == "port":
+                return max(1024, min(65535, int(value)))
+            if key in ("max_download_kb", "max_upload_kb"):
+                return max(0, min(1_000_000, int(value)))
+            if key == "max_connections":
+                return max(50, min(5000, int(value)))
+            if key == "window_width":
+                return max(1000, min(10000, int(value)))
+            if key == "window_height":
+                return max(660, min(10000, int(value)))
+        except (TypeError, ValueError):
+            return DEFAULTS[key]
+        return value
+
     def load(self) -> None:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
@@ -51,12 +68,9 @@ class Config:
             pass
         except Exception:
             pass
-        for key, minimum in (("window_width", 1000), ("window_height", 660)):
-            try:
-                if int(self.data.get(key, 0)) < minimum or int(self.data.get(key, 0)) > 10000:
-                    self.data[key] = DEFAULTS[key]
-            except Exception:
-                self.data[key] = DEFAULTS[key]
+        for key in ("port", "max_download_kb", "max_upload_kb", "max_connections",
+                    "window_width", "window_height"):
+            self.data[key] = self._clamp(key, self.data[key])
         Path(self.data["download_dir"]).mkdir(parents=True, exist_ok=True)
 
     def save(self) -> None:
@@ -89,14 +103,9 @@ class Config:
                         value = str(value)
                 except (TypeError, ValueError):
                     continue
-                if key == "port":
-                    value = max(1024, min(65535, value))
-                elif key in ("max_download_kb", "max_upload_kb", "max_connections"):
-                    value = max(0, value)
-                elif key == "window_width":
-                    value = max(1000, min(10000, value))
-                elif key == "window_height":
-                    value = max(660, min(10000, value))
+                if key in ("port", "max_download_kb", "max_upload_kb", "max_connections",
+                           "window_width", "window_height"):
+                    value = self._clamp(key, value)
                 elif key == "download_dir":
                     value = str(Path(value).expanduser())
                     Path(value).mkdir(parents=True, exist_ok=True)
