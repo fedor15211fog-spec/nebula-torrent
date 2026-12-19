@@ -11,6 +11,23 @@
   var RING_R = 24;
   var RING_C = 2 * Math.PI * RING_R;
   var DOWNLOAD_STATES = { downloading: 1, metadata: 1, checking: 1, queued: 1, allocating: 1 };
+  var MODE_NEXT = { normal: 'download', download: 'upload', upload: 'normal' };
+
+  function effectiveMode(t) {
+    if (!t) return 'normal';
+    return t.auto_mode ? 'upload' : (t.mode || 'normal');
+  }
+
+  function modeCaption(t) {
+    var mode = effectiveMode(t);
+    if (t.auto_mode) {
+      var left = Math.max(0, (t.mode_until || 0) - ((S.snap && S.snap.ts) || (Date.now() / 1000)));
+      return 'раздача ещё ' + fmtEta(left);
+    }
+    if (mode === 'download') return 'только скачивание';
+    if (mode === 'upload') return 'только раздача';
+    return '';
+  }
 
   NB.injectSvgDefs = function () {
     var holder = document.createElement('div');
@@ -186,6 +203,7 @@
         '<canvas class="spark" width="176" height="60"></canvas>' +
         '<div class="card-actions">' +
           '<button class="icon-btn act-pause" title="Пауза">' + icon('pause') + '</button>' +
+          '<button class="icon-btn act-mode" title="Режим передачи">' + icon('swap') + '</button>' +
           '<button class="icon-btn act-seq" title="Последовательная загрузка">' + icon('seq') + '</button>' +
           '<button class="icon-btn act-folder" title="Открыть папку">' + icon('folder') + '</button>' +
           '<button class="icon-btn danger act-remove" title="Удалить">' + icon('trash') + '</button>' +
@@ -211,6 +229,7 @@
         peers: $('.st-peers', el),
         size: $('.st-size', el),
         spark: $('.spark', el),
+        actMode: $('.act-mode', el),
         actPause: $('.act-pause', el),
         actSeq: $('.act-seq', el),
         actFolder: $('.act-folder', el),
@@ -234,6 +253,10 @@
     card.els.actPause.addEventListener('click', function (ev) {
       ev.stopPropagation();
       NB.togglePause(t.id);
+    });
+    card.els.actMode.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      NB.cycleMode(t.id);
     });
     card.els.actSeq.addEventListener('click', function (ev) {
       ev.stopPropagation();
@@ -281,6 +304,13 @@
       setAttr(e.actPause, 'title', t.state === 'paused' ? 'Продолжить' : 'Пауза');
     }
     setClass(e.actSeq, 'is-on', !!t.sequential);
+    var eff = effectiveMode(t);
+    if (card.effMode !== eff) {
+      card.effMode = eff;
+      setHTML(e.actMode, icon(eff === 'download' ? 'arrowDown' : (eff === 'upload' ? 'arrowUp' : 'swap')));
+      setAttr(e.actMode, 'title', 'Режим: ' + (eff === 'download' ? 'только скачивание' : (eff === 'upload' ? 'только раздача' : 'обычный')));
+    }
+    setClass(e.actMode, 'is-on', eff !== 'normal');
 
     // --- title
     setText(e.title, t.name);
@@ -309,6 +339,8 @@
       parts.push('пиров <b>' + (t.peers || 0) + '</b>');
       parts.push('рейтинг <b>' + (t.ratio || 0).toFixed(2) + '</b>');
     }
+    var modeCap = modeCaption(t);
+    if (modeCap) parts.push('<span class="mode-tag ' + eff + '">' + esc(modeCap) + '</span>');
     if (t.state === 'downloading' && !t.peers) parts.push('<span class="hint">нет пиров — проверь трекеры</span>');
     setHTML(e.sub, parts.join('<span class="sep">·</span>'));
 
@@ -488,6 +520,25 @@
     if (!card || !card.data) return;
     var method = card.data.state === 'paused' ? 'resume' : 'pause';
     NB.call(method, [id], function () { NB.pollSoon(70); });
+  };
+
+  NB.cycleMode = function (id) {
+    var card = S.cards.get(id);
+    if (!card || !card.data) return;
+    var cur = effectiveMode(card.data);
+    var next = MODE_NEXT[cur] || 'normal';
+    var labels = {
+      normal: 'скачивание и раздача',
+      download: 'только скачивание',
+      upload: 'только раздача'
+    };
+    NB.call('set_torrent_mode', [id, next], function () {
+      NB.toast('info', 'Режим: ' + labels[next], next === 'upload'
+        ? 'Загрузка остановлена, торрент только раздаёт. Нажми ещё раз, чтобы вернуть обычный режим.'
+        : (next === 'download' ? 'Отдача остановлена, торрент только скачивает.' : 'Снова качаем и раздаём.'));
+      NB.pollSoon(80);
+      if (S.detailsOpen && S.selected === id) NB.refreshDetails();
+    });
   };
 
   // Generic safe api call: shows toast on failure

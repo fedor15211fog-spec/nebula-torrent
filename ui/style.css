@@ -505,6 +505,19 @@ kbd {
 .card-sub b { color: var(--text-dim); font-weight: 600; }
 .card-sub .sep { opacity: 0.45; margin: 0 6px; }
 .card-sub .hint { color: var(--amber); }
+.card-sub .mode-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--violet-2);
+  background: rgba(139, 92, 246, 0.14);
+  border: 1px solid rgba(167, 139, 250, 0.32);
+}
+.card-sub .mode-tag.download { color: #7dd3fc; background: rgba(34, 211, 238, 0.1); border-color: rgba(34, 211, 238, 0.3); }
+.card-sub .mode-tag.upload { color: #fcd34d; background: rgba(251, 191, 36, 0.1); border-color: rgba(251, 191, 36, 0.3); }
 
 .bar-row { display: flex; align-items: center; gap: 12px; }
 .bar { position: relative; flex: 1; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }

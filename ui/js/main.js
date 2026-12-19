@@ -282,6 +282,7 @@
     // details drawer
     $('#detClose').addEventListener('click', NB.closeDetails);
     $('#detTogglePause').addEventListener('click', function () { if (S.selected) NB.togglePause(S.selected); });
+    $('#detMode').addEventListener('click', function () { if (S.selected) NB.cycleMode(S.selected); });
     $('#detFolder').addEventListener('click', function () {
       var c = S.selected && S.cards.get(S.selected);
       if (c && c.data) NB.call('reveal_path', [c.data.save_path || '']);

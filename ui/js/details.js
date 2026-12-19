@@ -97,6 +97,20 @@
     setHTML($('#detTogglePause'), pauseHtml);
     setClass($('#detTogglePause'), 'is-on', t.state === 'paused');
 
+    var modeBtn = $('#detMode');
+    if (modeBtn) {
+      var eff = t.auto_mode ? 'upload' : (t.mode || 'normal');
+      var mlabel = eff === 'download' ? 'Только ↓' : (eff === 'upload' ? 'Только ↑' : 'Обычный');
+      if (t.auto_mode) {
+        var left = Math.max(0, (t.mode_until || 0) - ((S.snap && S.snap.ts) || (Date.now() / 1000)));
+        mlabel += ' · ' + fmtEta(left);
+      }
+      setHTML(modeBtn, icon(eff === 'download' ? 'arrowDown' : (eff === 'upload' ? 'arrowUp' : 'swap')) + '<span>' + mlabel + '</span>');
+      setClass(modeBtn, 'is-on', eff !== 'normal');
+      setAttr(modeBtn, 'title', eff === 'download' ? 'Только скачивание — нажми, чтобы переключить'
+        : (eff === 'upload' ? 'Только раздача — нажми, чтобы переключить' : 'Обычный режим — нажми, чтобы переключить'));
+    }
+
     var seq = $('#detSeq');
     if (seq.checked !== !!t.sequential) seq.checked = !!t.sequential;
 

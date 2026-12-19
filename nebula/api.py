@@ -145,6 +145,13 @@ class Api:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+    def set_torrent_mode(self, torrent_id: str, mode: str) -> dict[str, Any]:
+        try:
+            self._engine.set_mode(torrent_id, str(mode))
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
     def set_torrent_limits(self, torrent_id: str, down_kb: int, up_kb: int) -> dict[str, Any]:
         try:
             self._engine.set_torrent_limits(torrent_id, int(down_kb), int(up_kb))

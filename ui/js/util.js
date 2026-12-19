@@ -149,6 +149,7 @@
     spin: '<path d="M12 3a9 9 0 1 0 9 9"/>',
     arrowDown: '<path d="M12 5v13m0 0l-5-5m5 5l5-5"/>',
     arrowUp: '<path d="M12 19V6m0 0l-5 5m5-5l5 5"/>',
+    swap: '<path d="M4 9h13m0 0l-3-3m3 3l-3 3M20 15H7m0 0l3-3m-3 3l3 3"/>',
     metadata: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="3 4"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'
   };

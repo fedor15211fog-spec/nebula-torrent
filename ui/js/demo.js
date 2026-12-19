@@ -21,7 +21,7 @@
     port: 6881, max_download_kb: 0, max_upload_kb: 0,
     dht: true, lsd: true, upnp: true, natpmp: true, encryption: true,
     max_connections: 500, add_public_trackers: true,
-    sequential_default: false, first_and_last_pieces: false, close_to_tray: false
+    sequential_default: false, ratio_boost: true, first_and_last_pieces: false, close_to_tray: false
   };
 
   var CLIENTS = ['qBittorrent 4.6.7', 'Transmission 4.0.5', 'Deluge 2.1.1', 'rTorrent 0.9.8', 'libtorrent 2.1', 'WebTorrent 1.9', 'Tixati 3.29', 'BitComet 2.10'];
@@ -46,6 +46,7 @@
       added: o.added || (Date.now() / 1000 - (o.age || 3600)),
       baseDown: o.baseDown || 2.5 * MB, baseUp: o.baseUp || 180 * 1024,
       phase: Math.random() * 6.28, sequential: !!o.sequential,
+      mode: 'normal',
       files: o.files || [{ name: o.name, size: o.size }],
       saved: 0, uploaded: 0, trackerSeeds: o.trackerSeeds == null ? (o.seeds || 4) + 6 : o.trackerSeeds,
       trackerLeechers: o.trackerLeechers == null ? 20 : o.trackerLeechers,
@@ -154,7 +155,8 @@
       down: tr.down, up: tr.up, peers: tr.peers, seeds: tr.seeds, connections: tr.peers,
       total: tr.size, wanted: tr.size, done: tr.size, eta: eta, ratio: Math.round(ratio * 1000) / 1000,
       added: tr.added, save_path: tr.savePath || (config.download_dir + '\\' + tr.name.split(' ')[0]),
-      sequential: tr.sequential, error: tr.error, has_metadata: true,
+      sequential: tr.sequential, mode: tr.mode || 'normal', auto_mode: false, mode_until: 0,
+      error: tr.error, has_metadata: true,
       num_pieces: 1024, verified_pieces: Math.round(1024 * (tr.state === 'seeding' || tr.state === 'completed' ? 1 : tr.progress)),
       down_limit: 0, up_limit: 0, tracker_seeds: tr.trackerSeeds, tracker_leechers: tr.trackerLeechers,
       uploaded: tr.uploaded, downloaded: tr.saved, active_time: Math.round(t - startedAt), magnet: ''
@@ -286,6 +288,7 @@
     },
     recheck: function (id) { var t = find(id); if (t && t.state !== 'paused') { t.state = 'checking'; setTimeout(function () { t.state = t.progress >= 1 ? 'seeding' : 'downloading'; }, 2200); } return Promise.resolve({ ok: true }); },
     set_sequential: function (id, on) { var t = find(id); if (t) t.sequential = !!on; return Promise.resolve({ ok: true }); },
+    set_torrent_mode: function (id, mode) { var t = find(id); if (t) t.mode = (mode === 'download' || mode === 'upload') ? mode : 'normal'; return Promise.resolve({ ok: true }); },
     set_torrent_limits: function () { return Promise.resolve({ ok: true }); },
     set_file_priority: function (id, index, prio) { var d = demo.details(id); if (d.files && d.files[index]) d.files[index].priority = prio; return Promise.resolve({ ok: true }); },
     set_all_file_priorities: function () { return Promise.resolve({ ok: true }); },
