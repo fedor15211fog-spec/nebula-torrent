@@ -136,6 +136,25 @@ def _resume_has_data(raw: bytes) -> bool:
         return True
 
 
+def _resume_totals(raw: bytes) -> tuple[int, int]:
+    """Lifetime payload counters stored in a libtorrent resume blob.
+
+    ``torrent_status.total_payload_*`` only counts traffic of the current
+    process: libtorrent adds the saved lifetime totals back only when it
+    writes the next resume blob.  Use these as the base for the ratio.
+    """
+    try:
+        data = lt.bdecode(raw)
+        if not isinstance(data, dict):
+            return 0, 0
+        return (
+            max(0, int(data.get(b"total_downloaded") or 0)),
+            max(0, int(data.get(b"total_uploaded") or 0)),
+        )
+    except Exception:
+        return 0, 0
+
+
 def _torrent_files_present(handle: Any, save_path: str) -> bool:
     """True if the torrent's top-level file/folder already exists and is not empty."""
     try:
@@ -166,6 +185,7 @@ class TorrentEntry:
     __slots__ = (
         "handle", "added_at", "magnet", "sequential", "last_kick",
         "mode", "auto_until", "ratio_check_after", "up_limit_backup",
+        "base_downloaded", "base_uploaded",
     )
 
     def __init__(self, handle: Any, added_at: float, magnet: str | None = None):
@@ -181,6 +201,10 @@ class TorrentEntry:
         self.ratio_check_after = 0.0
         # Upload limit that was active before "download only" mode.
         self.up_limit_backup: int | None = None
+        # Lifetime payload counters restored from resume data.  libtorrent's
+        # torrent_status counters are per process, so keep the base separate.
+        self.base_downloaded = 0
+        self.base_uploaded = 0
 
 
 # ---------------------------------------------------------------------------
@@ -299,6 +323,7 @@ class TorrentEngine:
                 handle = self.session.add_torrent(params)
                 key = _hash_from(handle.status().info_hashes)
                 entry = TorrentEntry(handle, float(item.get("added", time.time())), item.get("magnet"))
+                entry.base_downloaded, entry.base_uploaded = _resume_totals(buf)
                 entry.sequential = bool(item.get("sequential", False))
                 saved_mode = str(item.get("mode") or MODE_NORMAL).lower()
                 entry.mode = saved_mode if saved_mode in VALID_MODES else MODE_NORMAL
@@ -407,7 +432,20 @@ class TorrentEngine:
                     try:
                         key = _hash_from(alert.handle.status().info_hashes)
                         if key not in self._check_hold:
-                            self._resume_buffers[key] = bytes(lt.write_resume_data_buf(alert.params))
+                            fresh = bytes(lt.write_resume_data_buf(alert.params))
+                            old = self._resume_buffers.get(key)
+                            # Never let an empty bitfield overwrite a resume
+                            # blob that already contains verified pieces while
+                            # the torrent actually has verified data.
+                            if old and _resume_has_data(old) and not _resume_has_data(fresh):
+                                try:
+                                    st = alert.handle.status()
+                                    has_done = int(getattr(st, "total_done", 0) or 0) > 0
+                                except Exception:
+                                    has_done = True
+                                if has_done:
+                                    continue
+                            self._resume_buffers[key] = fresh
                             self._resume_gen[key] = self._resume_gen.get(key, 0) + 1
                             self._resume_changed = True
                     except Exception:
@@ -791,8 +829,14 @@ class TorrentEngine:
         if st.has_metadata and 0.0 < progress < 1.0 and down > 0:
             remaining = max(0, wanted - done)
             eta = int(remaining / down)
-        payload_down = int(st.total_payload_download or 0)
-        payload_up = int(st.total_payload_upload or 0)
+        payload_down = entry.base_downloaded + int(st.total_payload_download or 0)
+        payload_up = entry.base_uploaded + int(st.total_payload_upload or 0)
+        # libtorrent does not count files restored by a hash check (or data
+        # that was already on disk when resume counters were missing) as
+        # downloaded.  Without this, uploaded / downloaded shows an inflated
+        # ratio, so verified bytes are the floor for the downloaded amount.
+        if st.has_metadata and done > payload_down:
+            payload_down = done
         ratio = (payload_up / payload_down) if payload_down > 0 else 0.0
         name = st.name or ""
         if not name:
