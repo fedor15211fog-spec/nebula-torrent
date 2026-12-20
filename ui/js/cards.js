@@ -15,16 +15,12 @@
 
   function effectiveMode(t) {
     if (!t) return 'normal';
-    return t.auto_mode ? 'upload' : (t.mode || 'normal');
+    return t.mode || 'normal';
   }
 
   function modeCaption(t) {
     var mode = effectiveMode(t);
-    if (t.auto_mode) {
-      var left = Math.max(0, (t.mode_until || 0) - ((S.snap && S.snap.ts) || (Date.now() / 1000)));
-      return 'раздача ещё ' + fmtEta(left);
-    }
-    if (mode === 'download') return 'только скачивание';
+    if (mode === 'download') return 'только загрузка';
     if (mode === 'upload') return 'только раздача';
     return '';
   }
@@ -308,7 +304,7 @@
     if (card.effMode !== eff) {
       card.effMode = eff;
       setHTML(e.actMode, icon(eff === 'download' ? 'arrowDown' : (eff === 'upload' ? 'arrowUp' : 'swap')));
-      setAttr(e.actMode, 'title', 'Режим: ' + (eff === 'download' ? 'только скачивание' : (eff === 'upload' ? 'только раздача' : 'обычный')));
+      setAttr(e.actMode, 'title', 'Режим: ' + (eff === 'download' ? 'только загрузка' : (eff === 'upload' ? 'только раздача' : 'сбалансированный')));
     }
     setClass(e.actMode, 'is-on', eff !== 'normal');
 
@@ -528,14 +524,14 @@
     var cur = effectiveMode(card.data);
     var next = MODE_NEXT[cur] || 'normal';
     var labels = {
-      normal: 'скачивание и раздача',
-      download: 'только скачивание',
+      normal: 'сбалансированный',
+      download: 'только загрузка',
       upload: 'только раздача'
     };
     NB.call('set_torrent_mode', [id, next], function () {
       NB.toast('info', 'Режим: ' + labels[next], next === 'upload'
-        ? 'Загрузка остановлена, торрент только раздаёт. Нажми ещё раз, чтобы вернуть обычный режим.'
-        : (next === 'download' ? 'Отдача остановлена, торрент только скачивает.' : 'Снова качаем и раздаём.'));
+        ? 'Загрузка остановлена, торрент только раздаёт. Нажми ещё раз, чтобы вернуть сбалансированный режим.'
+        : (next === 'download' ? 'Отдача остановлена, торрент только загружает.' : 'Снова качаем и раздаём — сбалансированный режим.'));
       NB.pollSoon(80);
       if (S.detailsOpen && S.selected === id) NB.refreshDetails();
     });

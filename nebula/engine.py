@@ -156,12 +156,11 @@ def _resume_totals(raw: bytes) -> tuple[int, int]:
 
 
 def _set_upload_mode(handle: Any, enabled: bool) -> None:
-    """Toggle libtorrent's upload_mode flag without losing the paused state.
+    """Set or clear libtorrent's upload_mode flag only when it differs.
 
-    libtorrent 2.1 clears the paused flag when upload_mode is unset, so a
-    paused torrent would silently resume when the mode changes or the
-    automatic ratio boost ends.  Skip needless flag changes and re-apply the
-    pause whenever the flag really had to be touched.
+    libtorrent 2.1 clears the paused flag when upload_mode is unset, so the
+    caller must never clear the flag while the torrent is paused (see
+    :meth:`TorrentEngine._apply_mode`).
     """
     try:
         flags = int(handle.flags())
@@ -170,20 +169,10 @@ def _set_upload_mode(handle: Any, enabled: bool) -> None:
     has_flag = True if flags is None else bool(flags & int(lt.torrent_flags.upload_mode))
     if flags is not None and has_flag == enabled:
         return
-    try:
-        was_paused = bool(handle.status().paused)
-    except Exception:
-        was_paused = False
     if enabled:
         handle.set_flags(lt.torrent_flags.upload_mode)
     else:
         handle.unset_flags(lt.torrent_flags.upload_mode)
-    if was_paused:
-        try:
-            if not handle.status().paused:
-                handle.pause()
-        except Exception:
-            pass
 
 
 def _torrent_files_present(handle: Any, save_path: str) -> bool:
@@ -215,7 +204,7 @@ VALID_MODES = {MODE_NORMAL, MODE_DOWNLOAD, MODE_UPLOAD}
 class TorrentEntry:
     __slots__ = (
         "handle", "added_at", "magnet", "sequential", "last_kick",
-        "mode", "auto_until", "ratio_check_after", "up_limit_backup",
+        "mode", "up_limit_backup",
         "base_downloaded", "base_uploaded",
     )
 
@@ -226,10 +215,6 @@ class TorrentEntry:
         self.sequential = False
         self.last_kick = 0.0
         self.mode = MODE_NORMAL
-        # Until this moment the torrent only seeds (automatic ratio boost).
-        self.auto_until = 0.0
-        # Do not start another ratio-boost period before this moment.
-        self.ratio_check_after = 0.0
         # Upload limit that was active before "download only" mode.
         self.up_limit_backup: int | None = None
         # Lifetime payload counters restored from resume data.  libtorrent's
@@ -245,13 +230,6 @@ class TorrentEntry:
 class TorrentEngine:
     RESUME_FILE = app_data_dir() / "resume.json"
     DHT_STATE_FILE = app_data_dir() / "dht_state.dat"
-
-    # Ratio boost: if a downloading torrent has uploaded less than it has
-    # downloaded, pause downloading for 10 minutes and seed only.  After that
-    # it returns to the previous mode and gets a 10 minute cooldown.
-    RATIO_BOOST_SECONDS = 600.0
-    RATIO_BOOST_COOLDOWN = 600.0
-    RATIO_BOOST_MIN_BYTES = 128 * 1024 * 1024
 
     def __init__(self, config: Any):
         self.config = config
@@ -351,7 +329,8 @@ class TorrentEngine:
                 # libtorrent's auto-manager resumes a torrent restored with the
                 # paused flag after a fraction of a second.  A user pause must
                 # survive a restart, so take such torrents out of auto-manage.
-                if int(params.flags) & int(lt.torrent_flags.paused):
+                restore_paused = bool(int(params.flags) & int(lt.torrent_flags.paused))
+                if restore_paused:
                     params.flags = (params.flags & ~lt.torrent_flags.auto_managed) | lt.torrent_flags.paused
                 save_path = str(item.get("save_path") or self.config["download_dir"])
                 Path(save_path).mkdir(parents=True, exist_ok=True)
@@ -369,7 +348,6 @@ class TorrentEngine:
                     if isinstance(saved_backup, (int, float)) and not isinstance(saved_backup, bool)
                     else None
                 )
-                entry.ratio_check_after = time.time() + self.RATIO_BOOST_COOLDOWN
                 if entry.sequential:
                     handle.set_sequential_download(True)
                 self._entries[key] = entry
@@ -391,7 +369,7 @@ class TorrentEngine:
                             handle.set_upload_limit(0)
                         except Exception:
                             pass
-                self._apply_mode(entry)
+                self._apply_mode(entry, paused=restore_paused)
 
                 # A crash can leave a resume blob with no pieces (or even no
                 # metadata) even though the files are already on disk.
@@ -608,12 +586,25 @@ class TorrentEngine:
 
     def pause(self, key: str) -> None:
         with self._lock:
-            self._entry(key).handle.pause()
+            handle = self._entry(key).handle
+            # libtorrent's auto-manager silently resumes a paused torrent a
+            # fraction of a second later; take it out of auto-manage first so
+            # a user pause sticks until the user presses "Продолжить".
+            try:
+                if int(handle.flags()) & int(lt.torrent_flags.auto_managed):
+                    handle.unset_flags(lt.torrent_flags.auto_managed)
+            except Exception:
+                pass
+            handle.pause()
             self._dirty = True
 
     def resume(self, key: str) -> None:
         with self._lock:
-            self._entry(key).handle.resume()
+            entry = self._entry(key)
+            entry.handle.resume()
+            # A mode change made while paused deferred clearing upload_mode
+            # (unsetting it would have dropped libtorrent's pause flag).
+            self._apply_mode(entry, paused=False)
             self._dirty = True
 
     def remove(self, key: str, delete_files: bool = False) -> None:
@@ -646,18 +637,23 @@ class TorrentEngine:
 
     # -- transfer mode ------------------------------------------------------
 
-    def _effective_mode(self, entry: TorrentEntry, now: float | None = None) -> str:
-        moment = time.time() if now is None else now
-        return MODE_UPLOAD if entry.auto_until > moment else entry.mode
-
-    def _apply_mode(self, entry: TorrentEntry) -> None:
+    def _apply_mode(self, entry: TorrentEntry, paused: bool | None = None) -> None:
         """Push the torrent's transfer mode to libtorrent.
 
         ``download`` = stop uploading (1 KB/s cap), ``upload`` = upload-only
         (libtorrent upload_mode flag), ``normal`` = both directions.
+
+        libtorrent 2.1 drops the paused flag when ``upload_mode`` is unset.
+        While a torrent is paused the flag is therefore left as is; it is
+        cleared by :meth:`resume` once the user actually resumes the torrent.
         """
         handle = entry.handle
-        mode = self._effective_mode(entry)
+        mode = entry.mode
+        if paused is None:
+            try:
+                paused = bool(handle.status().paused)
+            except Exception:
+                paused = False
         try:
             if mode == MODE_UPLOAD:
                 # Seeding should not be throttled, even if we capped it before.
@@ -666,7 +662,6 @@ class TorrentEngine:
                     entry.up_limit_backup = None
                 _set_upload_mode(handle, True)
                 return
-            _set_upload_mode(handle, False)
             if mode == MODE_DOWNLOAD:
                 if entry.up_limit_backup is None:
                     try:
@@ -677,6 +672,8 @@ class TorrentEngine:
             elif entry.up_limit_backup is not None:
                 handle.set_upload_limit(max(0, int(entry.up_limit_backup)))
                 entry.up_limit_backup = None
+            if not paused:
+                _set_upload_mode(handle, False)
         except Exception:
             pass
 
@@ -687,8 +684,6 @@ class TorrentEngine:
         with self._lock:
             entry = self._entry(key)
             entry.mode = mode
-            entry.auto_until = 0.0
-            entry.ratio_check_after = time.time() + self.RATIO_BOOST_COOLDOWN
             self._apply_mode(entry)
             self._dirty = True
             try:
@@ -696,50 +691,11 @@ class TorrentEngine:
             except Exception:
                 name = key[:16]
             labels = {
-                MODE_NORMAL: "скачивание и раздача",
-                MODE_DOWNLOAD: "только скачивание",
+                MODE_NORMAL: "сбалансированный",
+                MODE_DOWNLOAD: "только загрузка",
                 MODE_UPLOAD: "только раздача",
             }
             self._emit("info", "Режим изменён", f"{name}: {labels[mode]}.")
-
-    def _update_mode(self, key: str, entry: TorrentEntry, item: dict[str, Any], now: float) -> None:
-        """Automatic ratio boost: seed for 10 minutes while ratio is below 1."""
-        enabled = bool(self.config["ratio_boost"])
-        if entry.auto_until:
-            if now < entry.auto_until and enabled:
-                return
-            entry.auto_until = 0.0
-            entry.ratio_check_after = now + self.RATIO_BOOST_COOLDOWN
-            self._apply_mode(entry)
-            self._dirty = True
-            if enabled:
-                self._emit(
-                    "info",
-                    "Возвращаюсь к загрузке",
-                    f"{item.get('name') or key[:16]}: 10 минут раздачи прошли.",
-                )
-            return
-        if not enabled or entry.mode != MODE_NORMAL:
-            return
-        if item.get("state") != "downloading":
-            return
-        if now - entry.added_at < self.RATIO_BOOST_SECONDS or now < entry.ratio_check_after:
-            return
-        downloaded = int(item.get("downloaded") or 0)
-        uploaded = int(item.get("uploaded") or 0)
-        if downloaded < self.RATIO_BOOST_MIN_BYTES:
-            return
-        ratio = uploaded / downloaded if downloaded else 0.0
-        if ratio >= 1.0:
-            return
-        entry.auto_until = now + self.RATIO_BOOST_SECONDS
-        self._apply_mode(entry)
-        self._dirty = True
-        self._emit(
-            "info",
-            "Рейтинг ниже 1 — раздаю 10 минут",
-            f"{item.get('name') or key[:16]}: рейтинг {ratio:.2f}. Загрузка приостановлена, чтобы поднять отдачу.",
-        )
 
     def set_torrent_limits(self, key: str, down_kb: int, up_kb: int) -> None:
         with self._lock:
@@ -902,8 +858,6 @@ class TorrentEngine:
             "save_path": str(st.save_path or self.config["download_dir"]),
             "sequential": entry.sequential,
             "mode": entry.mode,
-            "auto_mode": entry.auto_until > time.time(),
-            "mode_until": entry.auto_until if entry.auto_until > time.time() else 0.0,
             "error": err or None,
             "has_metadata": bool(st.has_metadata),
             "num_pieces": int(st.num_pieces or 0),
@@ -970,10 +924,6 @@ class TorrentEngine:
                     if cstate not in ("checking", "metadata", "queued"):
                         self._check_hold.pop(key, None)
                         self._dirty = True
-                self._update_mode(key, entry, item, now)
-                item["mode"] = entry.mode
-                item["auto_mode"] = entry.auto_until > now
-                item["mode_until"] = entry.auto_until if item["auto_mode"] else 0.0
                 torrents.append(item)
                 total_down += item["down"]
                 total_up += item["up"]

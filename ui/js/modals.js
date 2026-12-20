@@ -313,7 +313,6 @@
     $('#setEnc').checked = !!c.encryption;
     $('#setPublic').checked = !!c.add_public_trackers;
     $('#setSeq').checked = !!c.sequential_default;
-    $('#setRatioBoost').checked = c.ratio_boost !== false;
     showError('#setError', '');
   };
 
@@ -337,8 +336,7 @@
       natpmp: $('#setNatpmp').checked,
       encryption: $('#setEnc').checked,
       add_public_trackers: $('#setPublic').checked,
-      sequential_default: $('#setSeq').checked,
-      ratio_boost: $('#setRatioBoost').checked
+      sequential_default: $('#setSeq').checked
     };
     setBusy(btn, true);
     var res;

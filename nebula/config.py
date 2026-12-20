@@ -24,7 +24,6 @@ DEFAULTS: dict[str, Any] = {
     "max_connections": 500,
     "add_public_trackers": True,
     "sequential_default": False,
-    "ratio_boost": True,
     "first_and_last_pieces": False,
     "close_to_tray": False,
     "window_width": 1320,

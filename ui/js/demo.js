@@ -21,7 +21,7 @@
     port: 6881, max_download_kb: 0, max_upload_kb: 0,
     dht: true, lsd: true, upnp: true, natpmp: true, encryption: true,
     max_connections: 500, add_public_trackers: true,
-    sequential_default: false, ratio_boost: true, first_and_last_pieces: false, close_to_tray: false
+    sequential_default: false, first_and_last_pieces: false, close_to_tray: false
   };
 
   var CLIENTS = ['qBittorrent 4.6.7', 'Transmission 4.0.5', 'Deluge 2.1.1', 'rTorrent 0.9.8', 'libtorrent 2.1', 'WebTorrent 1.9', 'Tixati 3.29', 'BitComet 2.10'];
@@ -155,7 +155,7 @@
       down: tr.down, up: tr.up, peers: tr.peers, seeds: tr.seeds, connections: tr.peers,
       total: tr.size, wanted: tr.size, done: tr.size, eta: eta, ratio: Math.round(ratio * 1000) / 1000,
       added: tr.added, save_path: tr.savePath || (config.download_dir + '\\' + tr.name.split(' ')[0]),
-      sequential: tr.sequential, mode: tr.mode || 'normal', auto_mode: false, mode_until: 0,
+      sequential: tr.sequential, mode: tr.mode || 'normal',
       error: tr.error, has_metadata: true,
       num_pieces: 1024, verified_pieces: Math.round(1024 * (tr.state === 'seeding' || tr.state === 'completed' ? 1 : tr.progress)),
       down_limit: 0, up_limit: 0, tracker_seeds: tr.trackerSeeds, tracker_leechers: tr.trackerLeechers,
