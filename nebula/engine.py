@@ -155,6 +155,37 @@ def _resume_totals(raw: bytes) -> tuple[int, int]:
         return 0, 0
 
 
+def _set_upload_mode(handle: Any, enabled: bool) -> None:
+    """Toggle libtorrent's upload_mode flag without losing the paused state.
+
+    libtorrent 2.1 clears the paused flag when upload_mode is unset, so a
+    paused torrent would silently resume when the mode changes or the
+    automatic ratio boost ends.  Skip needless flag changes and re-apply the
+    pause whenever the flag really had to be touched.
+    """
+    try:
+        flags = int(handle.flags())
+    except Exception:
+        flags = None
+    has_flag = True if flags is None else bool(flags & int(lt.torrent_flags.upload_mode))
+    if flags is not None and has_flag == enabled:
+        return
+    try:
+        was_paused = bool(handle.status().paused)
+    except Exception:
+        was_paused = False
+    if enabled:
+        handle.set_flags(lt.torrent_flags.upload_mode)
+    else:
+        handle.unset_flags(lt.torrent_flags.upload_mode)
+    if was_paused:
+        try:
+            if not handle.status().paused:
+                handle.pause()
+        except Exception:
+            pass
+
+
 def _torrent_files_present(handle: Any, save_path: str) -> bool:
     """True if the torrent's top-level file/folder already exists and is not empty."""
     try:
@@ -317,6 +348,11 @@ class TorrentEngine:
             try:
                 buf = base64.b64decode(item["resume"])
                 params = lt.read_resume_data(buf)
+                # libtorrent's auto-manager resumes a torrent restored with the
+                # paused flag after a fraction of a second.  A user pause must
+                # survive a restart, so take such torrents out of auto-manage.
+                if int(params.flags) & int(lt.torrent_flags.paused):
+                    params.flags = (params.flags & ~lt.torrent_flags.auto_managed) | lt.torrent_flags.paused
                 save_path = str(item.get("save_path") or self.config["download_dir"])
                 Path(save_path).mkdir(parents=True, exist_ok=True)
                 params.save_path = save_path
@@ -573,10 +609,12 @@ class TorrentEngine:
     def pause(self, key: str) -> None:
         with self._lock:
             self._entry(key).handle.pause()
+            self._dirty = True
 
     def resume(self, key: str) -> None:
         with self._lock:
             self._entry(key).handle.resume()
+            self._dirty = True
 
     def remove(self, key: str, delete_files: bool = False) -> None:
         with self._lock:
@@ -626,9 +664,9 @@ class TorrentEngine:
                 if entry.up_limit_backup is not None:
                     handle.set_upload_limit(max(0, int(entry.up_limit_backup)))
                     entry.up_limit_backup = None
-                handle.set_flags(lt.torrent_flags.upload_mode)
+                _set_upload_mode(handle, True)
                 return
-            handle.unset_flags(lt.torrent_flags.upload_mode)
+            _set_upload_mode(handle, False)
             if mode == MODE_DOWNLOAD:
                 if entry.up_limit_backup is None:
                     try:
