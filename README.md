@@ -5,12 +5,27 @@
 
 ## Запуск
 
+**Готовый `NebulaTorrent.exe`** — один файл, Python не нужен: скачай из релизов и запусти двойным кликом. Повторный запуск не создаёт вторую копию (уже запущенная программа не трогается).
+
+Или из исходников:
+
 1. Установи [Python 3.10+](https://python.org) (галочка **Add python.exe to PATH**).
 2. Дважды кликни `run.bat` — он сам поставит зависимости и запустит программу.
    Вручную: `pip install -r requirements.txt`, затем `python main.py`.
 3. Отладка с консолью — `run_debug.bat`.
 
 Конфиг, лог и resume-данные: `%APPDATA%\NebulaTorrent\`.
+
+## Сборка exe
+
+```
+pip install -r requirements.txt pyinstaller
+python build_exe.py                 # один файл: dist\NebulaTorrent.exe
+python build_exe.py --onedir        # папка dist\NebulaTorrent\
+python build_exe.py --icon my.ico   # своя иконка (или просто положить icon.ico рядом со скриптом)
+```
+
+Иконка по умолчанию — стандартная от PyInstaller. Скрипт сам подставляет версию из последнего git-тега.
 
 ## Возможности
 
@@ -33,7 +48,7 @@
 
 ## GitHub
 
-- **Исходники в репозитории** — друзьям нужен Python + `run.bat`.
+- **Исходники в репозитории** — запуск через Python + `run.bat` или готовый `NebulaTorrent.exe` из релизов.
 - **GitHub Pages не подойдёт**: браузер не умеет качать с BitTorrent-пиров, это десктоп-программа.
 
 ## Авторы

@@ -54,11 +54,60 @@ def log(message: str) -> None:
         pass
 
 
+_SINGLE_INSTANCE_MUTEX: int | None = None
+
+
+def _acquire_single_instance() -> bool:
+    """False if another Nebula Torrent already owns the session mutex.
+
+    Two engines sharing %APPDATA%\\NebulaTorrent would fight over the port and
+    the resume file, so the exe refuses to start a second copy.
+    """
+    global _SINGLE_INSTANCE_MUTEX
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel32.CreateMutexW.restype = wintypes.HANDLE
+        handle = kernel32.CreateMutexW(None, False, "Local\\NebulaTorrent-SingleInstance")
+        if not handle:
+            return True  # do not block startup if the mutex cannot be created
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            kernel32.CloseHandle(handle)
+            return False
+        _SINGLE_INSTANCE_MUTEX = int(handle)
+    except Exception:
+        return True
+    return True
+
+
+def _warn_already_running() -> None:
+    try:
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(
+            0,
+            "Nebula Torrent уже запущен.\nПереключись на открытое окно программы.",
+            "Nebula Torrent",
+            0x40,  # MB_ICONINFORMATION
+        )
+    except Exception:
+        pass
+
+
 def _ui_url() -> str:
     return (BASE_DIR / "ui" / "index.html").as_uri()
 
 
 def main() -> int:
+    if not _acquire_single_instance():
+        log("another instance is already running; exiting")
+        _warn_already_running()
+        return 0
     config = Config()
     engine = TorrentEngine(config)
     api = Api(engine, config)
