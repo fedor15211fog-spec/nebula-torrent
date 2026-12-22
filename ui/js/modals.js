@@ -5,7 +5,7 @@
   'use strict';
   var NB = window.NB;
   var S = NB.S;
-  var $ = NB.$, $$ = NB.$$, setText = NB.setText, setHTML = NB.setHTML, setClass = NB.setClass, setAttr = NB.setAttr;
+  var $ = NB.$, $$ = NB.$$, setText = NB.setText, setHTML = NB.setHTML, setClass = NB.setClass, setStyle = NB.setStyle, setAttr = NB.setAttr;
   var esc = NB.escapeHtml, fmtBytes = NB.fmtBytes, fmtSpeed = NB.fmtSpeed, icon = NB.icon;
 
   // ========================================================================
@@ -477,6 +477,98 @@
       }
     }
     setHTML($('#diagTrackers'), tHtml);
+  };
+
+  // ========================================================================
+  // ACHIEVEMENTS
+  // ========================================================================
+  function fmtAchValue(unit, value) {
+    value = Number(value) || 0;
+    if (unit === 'bytes') return fmtBytes(value);
+    if (unit === 'seconds') return NB.fmtDur(value);
+    if (unit === 'ratio') return value.toFixed(2);
+    if (unit === 'bytes_per_sec') return fmtSpeed(value);
+    return NB.fmtInt(value);
+  }
+
+  function fmtAchDate(ts) {
+    if (!ts) return '';
+    try {
+      var d = new Date(ts * 1000);
+      var dd = String(d.getDate()).padStart(2, '0');
+      var mm = String(d.getMonth() + 1).padStart(2, '0');
+      return dd + '.' + mm + '.' + d.getFullYear();
+    } catch (e) { return ''; }
+  }
+
+  NB.updateAchBadge = function (data) {
+    var badge = $('#achBadge');
+    if (!badge || !data) return;
+    setText(badge, (data.unlocked || 0) + '/' + (data.total || 0));
+    badge.classList.toggle('is-full', !!data.total && data.unlocked >= data.total);
+  };
+
+  NB.renderAchievements = function () {
+    var data = (S.snap || {}).achievements;
+    var body = $('#achBody');
+    if (!body) return;
+    NB.updateAchBadge(data);
+    if (!data) {
+      setHTML(body, '<div class="det-empty">Достижения появятся, когда движок запустится.</div>');
+      return;
+    }
+    setText($('#achProgressTitle'), 'Открыто ' + (data.unlocked || 0) + ' из ' + (data.total || 0));
+    setText($('#achProgressPct'), (data.percent || 0) + '%');
+    setStyle($('#achProgressBar'), 'width', (data.percent || 0) + '%');
+
+    var cats = data.categories || [];
+    var html = '';
+    for (var c = 0; c < cats.length; c++) {
+      var cat = cats[c];
+      var items = cat.items || [];
+      var doneInCat = 0;
+      for (var n = 0; n < items.length; n++) if (items[n].unlocked) doneInCat++;
+      html +=
+        '<section class="ach-cat">' +
+          '<div class="ach-cat-head"><h3>' + esc(cat.title) + '</h3><span>' + doneInCat + ' / ' + items.length + '</span></div>' +
+          '<div class="ach-grid">';
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        var cls = 'ach-card' + (it.unlocked ? ' is-done' : (it.secret ? ' is-secret' : ''));
+        var state = '';
+        if (it.unlocked) state = '<span class="ach-state">✓ ' + esc(fmtAchDate(it.unlocked_at)) + '</span>';
+        else if (it.secret) state = '<span class="ach-state">секрет</span>';
+        else state = '<span class="ach-state">' + (it.percent || 0) + '%</span>';
+        var bar = '';
+        if (it.unlocked) {
+          bar = '<div class="ach-prog"><div class="ach-bar"><div class="ach-bar-fill" style="width:100%"></div></div></div>';
+        } else if (it.secret) {
+          bar = '';
+        } else if (it.unit === 'bool') {
+          bar = '<div class="ach-prog"><span class="ach-val">Ещё не открыто</span></div>';
+        } else {
+          var valText = fmtAchValue(it.unit, it.progress) + ' / ' + fmtAchValue(it.unit, it.target);
+          bar = '<div class="ach-prog"><div class="ach-bar"><div class="ach-bar-fill" style="width:' + (it.percent || 0) + '%"></div></div>' +
+            '<span class="ach-val">' + esc(valText) + '</span></div>';
+        }
+        html +=
+          '<div class="' + cls + '">' +
+            '<div class="ach-icon">' + esc(it.icon) + '</div>' +
+            '<div class="ach-info">' +
+              '<div class="ach-title-row"><b>' + esc(it.title) + '</b>' + state + '</div>' +
+              '<div class="ach-desc">' + esc(it.desc) + '</div>' +
+              bar +
+            '</div>' +
+          '</div>';
+      }
+      html += '</div></section>';
+    }
+    setHTML(body, html || '<div class="det-empty">Пока нет ни одного достижения.</div>');
+  };
+
+  NB.openAchievements = function () {
+    NB.renderAchievements();
+    NB.openModal('achOverlay');
   };
 
   // ========================================================================

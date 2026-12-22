@@ -225,6 +225,7 @@
     // add buttons
     $('#btnAdd').addEventListener('click', NB.openAdd);
     $('#emptyAdd').addEventListener('click', NB.openAdd);
+    $('#btnAch').addEventListener('click', NB.openAchievements);
     $('#btnSettings').addEventListener('click', NB.openSettings);
     $('#btnDiag').addEventListener('click', NB.openDiag);
 

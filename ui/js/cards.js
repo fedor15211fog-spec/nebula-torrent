@@ -82,6 +82,8 @@
       }
     }
     if (snap.last_event_id > S.lastEventId && !events.length) S.lastEventId = snap.last_event_id;
+    if (NB.updateAchBadge) NB.updateAchBadge(snap.achievements);
+    if (S.openModals && S.openModals.indexOf('achOverlay') !== -1 && NB.renderAchievements) NB.renderAchievements();
     NB.updateHero(snap);
     NB.updateStorage(snap.session || {});
     if (S.detailsOpen) NB.renderDetailsHeader();

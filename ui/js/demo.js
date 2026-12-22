@@ -92,9 +92,97 @@
       files: [{ name: 'Big.Buck.Bunny.2160p.60fps.mkv', size: 812 * MB }]
     })
   ];
-  torrents[2].saved = 6.1 * GB; torrents[2].uploaded = 2.3 * GB;
+  torrents[2].saved = 6.1 * GB; torrents[2].uploaded = 42.5 * GB;
   torrents[4].saved = 812 * MB; torrents[4].uploaded = 0.2 * GB;
   torrents[0].saved = 0.71 * 129302391; torrents[1].saved = 0.18 * 1.42 * GB; torrents[3].saved = 0.37 * 3.83 * GB;
+
+  // ---- achievements (mirrors nebula/achievements.py for the demo bridge) ----
+  var ACH_CATS = [
+    { id: 'sharing', title: 'Раздача и карма' },
+    { id: 'download', title: 'Загрузка' },
+    { id: 'modes', title: 'Режимы' },
+    { id: 'features', title: 'Фишки Nebula' },
+    { id: 'time', title: 'Время и скорость' }
+  ];
+  // [id, title, desc, icon, category, metric, target, unit, secret]
+  var ACH = [
+    ['first_gig', 'Проба пера', 'Раздать первый 1 ГБ другим пирам.', '🌱', 'sharing', 'total_upload', 1 * GB, 'bytes', false],
+    ['hero', 'Герой', 'Раздать 100 ГБ в одном торренте. Пиры скажут спасибо!', '🦸', 'sharing', 'max_torrent_upload', 100 * GB, 'bytes', false],
+    ['legend', 'Легенда', 'Раздать 500 ГБ в одном торренте.', '👑', 'sharing', 'max_torrent_upload', 500 * GB, 'bytes', false],
+    ['philanthropist', 'Меценат', 'Раздать 1 ТБ суммарно по всем торрентам.', '😇', 'sharing', 'total_upload', 1024 * GB, 'bytes', false],
+    ['altruist', 'Альтруист', 'Поднять общий рейтинг до 1.0, скачав хотя бы 1 ГБ.', '⚖️', 'sharing', 'ratio_1g', 1.0, 'ratio', false],
+    ['robinhood', 'Робин Гуд', 'Общий рейтинг 2.0 при скачанных 10 ГБ и больше.', '🏹', 'sharing', 'ratio_10g', 2.0, 'ratio', false],
+    ['karma', 'Карма плюс', 'Общий рейтинг 5.0 при скачанных 10 ГБ и больше.', '💎', 'sharing', 'ratio_10g', 5.0, 'ratio', false],
+    ['courier', 'Курьер', 'Скачать 100 ГБ суммарно.', '📦', 'download', 'total_download', 100 * GB, 'bytes', false],
+    ['plyushkin', 'Плюшкин', 'Скачать 500 ГБ суммарно. Место на диске ещё осталось?', '🗃️', 'download', 'total_download', 500 * GB, 'bytes', false],
+    ['collector', 'Коллекционер', 'Скачать 1 ТБ суммарно.', '🏆', 'download', 'total_download', 1024 * GB, 'bytes', false],
+    ['finisher', 'Финишёр', 'Полностью скачать свой первый торрент.', '🏁', 'download', 'completed_any', 1, 'bool', false],
+    ['heavyweight', 'Тяжеловес', 'Полностью скачать торрент размером от 50 ГБ.', '🏋️', 'download', 'completed_big', 1, 'bool', false],
+    ['zhlob', 'Жлоб', 'Провести больше 10 минут в режиме «только раздача».', '🤑', 'modes', 'mode_upload_seconds', 600, 'seconds', false],
+    ['miser', 'Скупой рыцарь', 'Провести больше часа в режиме «только раздача».', '💰', 'modes', 'mode_upload_seconds', 3600, 'seconds', false],
+    ['egoist', 'Эгоист', 'Провести больше 10 минут в режиме «только загрузка».', '😈', 'modes', 'mode_download_seconds', 600, 'seconds', false],
+    ['zen', 'Дзен-баланс', 'Час в сбалансированном режиме с активным обменом.', '☯️', 'modes', 'mode_normal_seconds', 3600, 'seconds', false],
+    ['juggler', 'Жонглёр', 'Переключить режим торрентов 10 раз.', '🎭', 'modes', 'mode_switches', 10, 'count', false],
+    ['sneaky', 'Хитрый жук', 'Включить «только загрузка» для уже завершённого торрента.', '🥷', 'modes', 'sneaky', 1, 'bool', true],
+    ['necromancer', 'Некромант', 'Воспользоваться кнопкой «Трекеры», чтобы оживить раздачу.', '🔮', 'features', 'boosts', 1, 'count', false],
+    ['paranoiac', 'Параноик', 'Запустить проверку хешей торрента вручную.', '🔍', 'features', 'rechecks', 1, 'count', false],
+    ['surgeon', 'Хирург', 'Исключить хотя бы один файл из загрузки многофайлового торрента.', '✂️', 'features', 'excluded_files', 1, 'count', false],
+    ['octopus', 'Осьминог', 'Держать 10 торрентов активными одновременно (не на паузе).', '🐙', 'features', 'active_peak', 10, 'count', false],
+    ['turtle', 'Черепаший шаг', 'Качать медленнее 100 КБ/с при включённом лимите скорости.', '🐢', 'features', 'turtle', 1, 'bool', true],
+    ['wholesaler', 'Оптовик', 'Добавить 5 торрентов меньше чем за минуту.', '🛒', 'features', 'burst_adds', 5, 'count', true],
+    ['pause_master', 'Мастер паузы', 'Ставить торренты на паузу 10 раз.', '⏸️', 'features', 'pauses', 10, 'count', false],
+    ['marathon', 'Марафонец', 'Провести в Nebula Torrent 24 часа суммарно.', '🏃', 'time', 'app_seconds', 86400, 'seconds', false],
+    ['nightowl', 'Полуночник', 'Качать или раздавать с 02:00 до 05:00.', '🦉', 'time', 'night_active', 1, 'bool', false],
+    ['speedster', 'Сверхзвук', 'Разогнать скорость выше 10 МБ/с.', '⚡', 'time', 'peak_speed', 10 * MB, 'bytes_per_sec', false]
+  ];
+
+  function demoAchievements() {
+    var up = 0, down = 0, maxUp = 0, active = 0, peak = 3.2 * MB;
+    for (var i = 0; i < torrents.length; i++) {
+      var tr = torrents[i];
+      up += tr.uploaded; down += tr.saved;
+      if (tr.uploaded > maxUp) maxUp = tr.uploaded;
+      if (tr.state !== 'paused') active++;
+      peak = Math.max(peak, tr.down, tr.up);
+    }
+    var ratio = down > 0 ? up / down : 0;
+    var facts = {
+      total_upload: up, total_download: down, max_torrent_upload: maxUp,
+      ratio_1g: down >= GB ? ratio : 0, ratio_10g: down >= 10 * GB ? ratio : 0,
+      completed_any: true, completed_big: false,
+      mode_upload_seconds: 420, mode_download_seconds: 180, mode_normal_seconds: 3600,
+      mode_switches: 4, sneaky: false, boosts: 1, rechecks: 0, excluded_files: 0,
+      active_peak: Math.max(5, active), turtle: false, burst_adds: 2, pauses: 2,
+      app_seconds: (Date.now() - startedAt) + 5400, night_active: false, peak_speed: peak
+    };
+    var unlocked = 0, cats = [];
+    for (var c = 0; c < ACH_CATS.length; c++) {
+      var items = [];
+      for (var k = 0; k < ACH.length; k++) {
+        var a = ACH[k];
+        if (a[4] !== ACH_CATS[c].id) continue;
+        var value = facts[a[5]] || 0;
+        var done = a[7] === 'bool' ? !!value : value >= a[6];
+        var hidden = a[8] && !done;
+        var item = {
+          id: a[0], category: a[4], icon: hidden ? '❓' : a[3], title: hidden ? '???' : a[1],
+          desc: hidden ? 'Секретное достижение' : a[2], secret: !!a[8], unit: a[7], target: a[6],
+          unlocked: done, unlocked_at: done ? (startedAt + 120) : null, progress: null, percent: 0
+        };
+        if (done) {
+          unlocked++; item.percent = 100;
+          item.progress = a[7] === 'bool' ? 1 : Math.max(value, a[6]);
+        } else if (!hidden && a[7] !== 'bool') {
+          item.progress = value;
+          item.percent = Math.max(0, Math.min(99, Math.round(100 * value / a[6])));
+        }
+        items.push(item);
+      }
+      cats.push({ id: ACH_CATS[c].id, title: ACH_CATS[c].title, items: items });
+    }
+    var total = ACH.length;
+    return { unlocked: unlocked, total: total, percent: Math.round(100 * unlocked / total), categories: cats };
+  }
 
   function emit(kind, title, text) {
     eventSeq++;
@@ -201,7 +289,8 @@
         torrents: list2,
         history: history.slice(),
         events: events.slice(),
-        last_event_id: eventSeq
+        last_event_id: eventSeq,
+        achievements: demoAchievements()
       };
     },
     details: function (id) {

@@ -101,6 +101,15 @@
     return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
   };
 
+  NB.fmtDur = function (sec) {
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    if (sec < 60) return sec + ' с';
+    var m = Math.floor(sec / 60), s = sec % 60;
+    if (m < 60) return s ? m + ' мин ' + s + ' с' : m + ' мин';
+    var h = Math.floor(m / 60), mm = m % 60;
+    return mm ? h + ' ч ' + mm + ' мин' : h + ' ч';
+  };
+
   // Smoothly tweens a number on an element. render(value) is called each frame.
   NB.tweenNumber = function (el, target, render, duration) {
     if (!el) return;
@@ -151,7 +160,8 @@
     arrowUp: '<path d="M12 19V6m0 0l-5 5m5-5l5 5"/>',
     swap: '<path d="M4 9h13m0 0l-3-3m3 3l-3 3M20 15H7m0 0l3-3m-3 3l3 3"/>',
     metadata: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="3 4"/>',
-    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    trophy: '<path d="M8 4h8v3.2a4 4 0 0 1-8 0z"/><path d="M8 5.2H5.2v1.2A3.2 3.2 0 0 0 8.2 9.5M16 5.2h2.8v1.2a3.2 3.2 0 0 1-3 3.1"/><path d="M12 11.2v4.3M8.5 20h7M9.5 15.5h5v4.5h-5z"/>'
   };
 
   NB.icon = function (name, cls) {
@@ -174,13 +184,16 @@
   NB.toast = function (kind, title, text) {
     var wrap = NB.$('#toasts');
     if (!wrap) return;
-    var icons = { good: 'ok', success: 'ok', warn: 'alert', error: 'alert', info: 'info' };
+    var icons = { good: 'ok', success: 'ok', warn: 'alert', error: 'alert', info: 'info', achieve: 'trophy' };
+    var isAch = kind === 'achieve';
     var node = document.createElement('div');
     node.className = 'toast ' + kind;
     node.innerHTML =
       '<div class="toast-icon">' + NB.icon(icons[kind] || 'info') + '</div>' +
-      '<div class="toast-content"><div class="toast-title">' + NB.escapeHtml(title) + '</div>' +
-      (text ? '<div class="toast-text">' + NB.escapeHtml(text) + '</div>' : '') + '</div>' +
+      '<div class="toast-content">' +
+        (isAch ? '<div class="toast-kicker">Достижение открыто</div>' : '') +
+        '<div class="toast-title">' + NB.escapeHtml(title) + '</div>' +
+        (text ? '<div class="toast-text">' + NB.escapeHtml(text) + '</div>' : '') + '</div>' +
       '<div class="toast-progress run"></div>';
     wrap.appendChild(node);
     var kill = function () {
@@ -190,7 +203,7 @@
       setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 340);
     };
     node.addEventListener('click', kill);
-    setTimeout(kill, 5000);
+    setTimeout(kill, isAch ? 8000 : 5000);
     // keep at most 5 toasts
     while (wrap.children.length > 5) wrap.removeChild(wrap.firstChild);
   };

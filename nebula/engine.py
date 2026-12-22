@@ -18,6 +18,7 @@ from typing import Any
 
 import libtorrent as lt
 
+from .achievements import GIB, AchievementTracker
 from .trackers import (
     DHT_BOOTSTRAP,
     PUBLIC_TRACKERS,
@@ -230,9 +231,11 @@ class TorrentEntry:
 class TorrentEngine:
     RESUME_FILE = app_data_dir() / "resume.json"
     DHT_STATE_FILE = app_data_dir() / "dht_state.dat"
+    ACHIEVEMENTS_FILE = app_data_dir() / "achievements.json"
 
     def __init__(self, config: Any):
         self.config = config
+        self._achievements = AchievementTracker(self.ACHIEVEMENTS_FILE)
         self._lock = threading.RLock()
         self._entries: dict[str, TorrentEntry] = {}
         self._history: deque[list[float]] = deque(maxlen=180)
@@ -522,6 +525,7 @@ class TorrentEngine:
             entry.sequential = bool(self.config["sequential_default"])
             self._entries[key] = entry
             self._dirty = True
+            self._achievements.note_add(time.time())
             return {"id": key, "duplicate": False}
 
     def add_torrent_bytes(self, data: bytes, save_path: str | None = None) -> dict[str, Any]:
@@ -549,6 +553,7 @@ class TorrentEngine:
             if self.config["add_public_trackers"]:
                 self._add_public_trackers(handle, info)
             self._dirty = True
+            self._achievements.note_add(time.time())
             return {"id": key, "duplicate": False, "name": info.name()}
 
     def add_torrent_file(self, path: str, save_path: str | None = None) -> dict[str, Any]:
@@ -587,6 +592,10 @@ class TorrentEngine:
     def pause(self, key: str) -> None:
         with self._lock:
             handle = self._entry(key).handle
+            try:
+                was_paused = bool(handle.status().paused)
+            except Exception:
+                was_paused = False
             # libtorrent's auto-manager silently resumes a paused torrent a
             # fraction of a second later; take it out of auto-manage first so
             # a user pause sticks until the user presses "Продолжить".
@@ -596,6 +605,8 @@ class TorrentEngine:
             except Exception:
                 pass
             handle.pause()
+            if not was_paused:
+                self._achievements.note_pause()
             self._dirty = True
 
     def resume(self, key: str) -> None:
@@ -627,6 +638,7 @@ class TorrentEngine:
     def recheck(self, key: str) -> None:
         with self._lock:
             self._entry(key).handle.force_recheck()
+            self._achievements.note_recheck()
 
     def set_sequential(self, key: str, enabled: bool) -> None:
         with self._lock:
@@ -683,9 +695,18 @@ class TorrentEngine:
             raise ValueError("Неизвестный режим передачи")
         with self._lock:
             entry = self._entry(key)
+            previous = entry.mode
             entry.mode = mode
             self._apply_mode(entry)
             self._dirty = True
+            if mode != previous:
+                completed = False
+                try:
+                    st = entry.handle.status()
+                    completed = bool(st.has_metadata and float(st.progress or 0.0) >= 0.9995)
+                except Exception:
+                    pass
+                self._achievements.note_mode_switch(mode, completed)
             try:
                 name = entry.handle.status().name or key[:16]
             except Exception:
@@ -729,6 +750,7 @@ class TorrentEngine:
                 entry.handle.force_reannounce()
             except Exception:
                 pass
+            self._achievements.note_boost()
             return added
 
     def force_reannounce(self, key: str) -> None:
@@ -872,6 +894,87 @@ class TorrentEngine:
             "magnet": entry.magnet,
         }
 
+    def _achievement_facts(self, torrents: list[dict[str, Any]], now: float) -> dict[str, Any]:
+        """Numbers the achievement catalog is checked against."""
+        ach = self._achievements
+        total_up = sum(int(t.get("uploaded") or 0) for t in torrents)
+        total_down = sum(int(t.get("downloaded") or 0) for t in torrents)
+        max_up = max((int(t.get("uploaded") or 0) for t in torrents), default=0)
+        ratio = (total_up / total_down) if total_down > 0 else 0.0
+        modes_active: set[str] = set()
+        active = 0
+        completed_any = False
+        completed_big = False
+        peak_now = 0
+        down_rate = 0
+        up_rate = 0
+        slow_downloading = False
+        for t in torrents:
+            state = t.get("state") or ""
+            if state not in ("paused", "error"):
+                active += 1
+                modes_active.add(t.get("mode") or MODE_NORMAL)
+            wanted = int(t.get("wanted") or 0)
+            if (
+                t.get("has_metadata")
+                and wanted > 0
+                and int(t.get("done") or 0) >= wanted
+                and float(t.get("progress") or 0.0) >= 0.999
+            ):
+                completed_any = True
+                if max(int(t.get("total") or 0), wanted) >= 50 * GIB:
+                    completed_big = True
+            d = int(t.get("down") or 0)
+            u = int(t.get("up") or 0)
+            down_rate += d
+            up_rate += u
+            peak_now = max(peak_now, d, u)
+            if state == "downloading" and 0 < d < 100 * 1024:
+                slow_downloading = True
+        limit_on = int(self.config["max_download_kb"] or 0) > 0 or any(
+            int(t.get("down_limit") or 0) > 0 for t in torrents
+        )
+        transferring = down_rate > 0 or up_rate > 0
+        ach.tick(now, modes_active, transferring)
+        ach.note_peak_speed(peak_now)
+        ach.note_active(active)
+        excluded = 0
+        for entry in self._entries.values():
+            try:
+                handle = entry.handle
+                info = handle.torrent_file()
+                if info is None or info.files().num_files() <= 1:
+                    continue
+                if any(int(p) == 0 for p in handle.get_file_priorities()):
+                    excluded += 1
+            except Exception:
+                continue
+        hour = time.localtime(now).tm_hour
+        return {
+            "total_upload": total_up,
+            "total_download": total_down,
+            "max_torrent_upload": max_up,
+            "ratio_1g": ratio if total_down >= GIB else 0.0,
+            "ratio_10g": ratio if total_down >= 10 * GIB else 0.0,
+            "completed_any": completed_any,
+            "completed_big": completed_big,
+            "mode_upload_seconds": ach.mode_seconds["upload"],
+            "mode_download_seconds": ach.mode_seconds["download"],
+            "mode_normal_seconds": ach.mode_seconds["normal"],
+            "mode_switches": ach.mode_switches,
+            "sneaky": bool(ach.flags.get("sneaky")),
+            "boosts": ach.boost_count,
+            "rechecks": ach.recheck_count,
+            "excluded_files": excluded,
+            "active_peak": ach.active_peak,
+            "turtle": bool(limit_on and slow_downloading),
+            "burst_adds": ach.burst_adds,
+            "pauses": ach.pause_count,
+            "app_seconds": ach.app_seconds,
+            "night_active": bool(2 <= hour < 5 and transferring),
+            "peak_speed": ach.peak_speed,
+        }
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             self._drain_alerts()
@@ -928,6 +1031,19 @@ class TorrentEngine:
                 total_down += item["down"]
                 total_up += item["up"]
 
+            facts = self._achievement_facts(torrents, now)
+            self._achievements.evaluate(
+                facts,
+                now,
+                on_unlock=lambda meta: self._emit(
+                    "achieve",
+                    f"{meta['icon']} {meta['title']}",
+                    str(meta.get("desc") or ""),
+                ),
+            )
+            achievements = self._achievements.public(facts)
+            self._achievements.maybe_save(now)
+
             if now - self._last_sample >= 0.85:
                 self._history.append([round(now, 2), total_down, total_up])
                 self._last_sample = now
@@ -971,6 +1087,7 @@ class TorrentEngine:
                 "history": list(self._history),
                 "events": list(self._events)[-12:],
                 "last_event_id": self._event_seq,
+                "achievements": achievements,
             }
 
     # -- details ------------------------------------------------------------
@@ -1277,6 +1394,7 @@ class TorrentEngine:
 
             self._write_resume_file()
             self.config.save()
+            self._achievements.save(force=True)
             self.save_dht_state()
 
     def shutdown(self) -> None:
