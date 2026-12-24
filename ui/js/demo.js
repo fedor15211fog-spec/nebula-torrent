@@ -106,16 +106,16 @@
   ];
   // [id, title, desc, icon, category, metric, target, unit, secret]
   var ACH = [
-    ['first_gig', 'Проба пера', 'Раздать первый 1 ГБ другим пирам.', '🌱', 'sharing', 'total_upload', 1 * GB, 'bytes', false],
+    ['first_gig', 'Проба пера', 'Раздать 1 ГБ суммарно за всё время.', '🌱', 'sharing', 'total_upload', 1 * GB, 'bytes', false],
     ['hero', 'Герой', 'Раздать 100 ГБ в одном торренте. Пиры скажут спасибо!', '🦸', 'sharing', 'max_torrent_upload', 100 * GB, 'bytes', false],
     ['legend', 'Легенда', 'Раздать 500 ГБ в одном торренте.', '👑', 'sharing', 'max_torrent_upload', 500 * GB, 'bytes', false],
-    ['philanthropist', 'Меценат', 'Раздать 1 ТБ суммарно по всем торрентам.', '😇', 'sharing', 'total_upload', 1024 * GB, 'bytes', false],
+    ['philanthropist', 'Меценат', 'Раздать 1 ТБ суммарно за всё время.', '😇', 'sharing', 'total_upload', 1024 * GB, 'bytes', false],
     ['altruist', 'Альтруист', 'Поднять общий рейтинг до 1.0, скачав хотя бы 1 ГБ.', '⚖️', 'sharing', 'ratio_1g', 1.0, 'ratio', false],
     ['robinhood', 'Робин Гуд', 'Общий рейтинг 2.0 при скачанных 10 ГБ и больше.', '🏹', 'sharing', 'ratio_10g', 2.0, 'ratio', false],
     ['karma', 'Карма плюс', 'Общий рейтинг 5.0 при скачанных 10 ГБ и больше.', '💎', 'sharing', 'ratio_10g', 5.0, 'ratio', false],
-    ['courier', 'Курьер', 'Скачать 100 ГБ суммарно.', '📦', 'download', 'total_download', 100 * GB, 'bytes', false],
-    ['plyushkin', 'Плюшкин', 'Скачать 500 ГБ суммарно. Место на диске ещё осталось?', '🗃️', 'download', 'total_download', 500 * GB, 'bytes', false],
-    ['collector', 'Коллекционер', 'Скачать 1 ТБ суммарно.', '🏆', 'download', 'total_download', 1024 * GB, 'bytes', false],
+    ['courier', 'Курьер', 'Скачать 100 ГБ суммарно за всё время.', '📦', 'download', 'total_download', 100 * GB, 'bytes', false],
+    ['plyushkin', 'Плюшкин', 'Скачать 500 ГБ суммарно за всё время. Место на диске ещё осталось?', '🗃️', 'download', 'total_download', 500 * GB, 'bytes', false],
+    ['collector', 'Коллекционер', 'Скачать 1 ТБ суммарно за всё время — удалённые торренты тоже считаются.', '🏆', 'download', 'total_download', 1024 * GB, 'bytes', false],
     ['finisher', 'Финишёр', 'Полностью скачать свой первый торрент.', '🏁', 'download', 'completed_any', 1, 'bool', false],
     ['heavyweight', 'Тяжеловес', 'Полностью скачать торрент размером от 50 ГБ.', '🏋️', 'download', 'completed_big', 1, 'bool', false],
     ['zhlob', 'Жлоб', 'Провести больше 10 минут в режиме «только раздача».', '🤑', 'modes', 'mode_upload_seconds', 600, 'seconds', false],

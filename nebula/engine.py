@@ -897,33 +897,34 @@ class TorrentEngine:
     def _achievement_facts(self, torrents: list[dict[str, Any]], now: float) -> dict[str, Any]:
         """Numbers the achievement catalog is checked against."""
         ach = self._achievements
-        total_up = sum(int(t.get("uploaded") or 0) for t in torrents)
-        total_down = sum(int(t.get("downloaded") or 0) for t in torrents)
-        max_up = max((int(t.get("uploaded") or 0) for t in torrents), default=0)
-        ratio = (total_up / total_down) if total_down > 0 else 0.0
         modes_active: set[str] = set()
         active = 0
-        completed_any = False
-        completed_big = False
         peak_now = 0
         down_rate = 0
         up_rate = 0
         slow_downloading = False
+        rows: list[dict[str, Any]] = []
         for t in torrents:
             state = t.get("state") or ""
             if state not in ("paused", "error"):
                 active += 1
                 modes_active.add(t.get("mode") or MODE_NORMAL)
             wanted = int(t.get("wanted") or 0)
-            if (
+            completed = bool(
                 t.get("has_metadata")
                 and wanted > 0
                 and int(t.get("done") or 0) >= wanted
                 and float(t.get("progress") or 0.0) >= 0.999
-            ):
-                completed_any = True
-                if max(int(t.get("total") or 0), wanted) >= 50 * GIB:
-                    completed_big = True
+            )
+            rows.append(
+                {
+                    "id": t.get("id") or "",
+                    "downloaded": int(t.get("downloaded") or 0),
+                    "uploaded": int(t.get("uploaded") or 0),
+                    "completed": completed,
+                    "big": completed and max(int(t.get("total") or 0), wanted) >= 50 * GIB,
+                }
+            )
             d = int(t.get("down") or 0)
             u = int(t.get("up") or 0)
             down_rate += d
@@ -931,6 +932,14 @@ class TorrentEngine:
             peak_now = max(peak_now, d, u)
             if state == "downloading" and 0 < d < 100 * 1024:
                 slow_downloading = True
+        # Lifetime counters are kept in the tracker's ledger, so removing a
+        # torrent from the list (and deleting its files/resume data) does not
+        # reset cumulative achievements.
+        ach.sync_ledger(rows)
+        totals = ach.lifetime_totals()
+        total_up = int(totals["uploaded"])
+        total_down = int(totals["downloaded"])
+        ratio = (total_up / total_down) if total_down > 0 else 0.0
         limit_on = int(self.config["max_download_kb"] or 0) > 0 or any(
             int(t.get("down_limit") or 0) > 0 for t in torrents
         )
@@ -953,11 +962,11 @@ class TorrentEngine:
         return {
             "total_upload": total_up,
             "total_download": total_down,
-            "max_torrent_upload": max_up,
+            "max_torrent_upload": int(totals["max_uploaded"]),
             "ratio_1g": ratio if total_down >= GIB else 0.0,
             "ratio_10g": ratio if total_down >= 10 * GIB else 0.0,
-            "completed_any": completed_any,
-            "completed_big": completed_big,
+            "completed_any": bool(totals["completed_any"]),
+            "completed_big": bool(totals["completed_big"]),
             "mode_upload_seconds": ach.mode_seconds["upload"],
             "mode_download_seconds": ach.mode_seconds["download"],
             "mode_normal_seconds": ach.mode_seconds["normal"],

@@ -59,7 +59,7 @@ def _item(
 CATALOG: list[dict[str, Any]] = [
     # --- sharing & karma -------------------------------------------------
     _item(
-        "first_gig", "Проба пера", "Раздать первый 1 ГБ другим пирам.",
+        "first_gig", "Проба пера", "Раздать 1 ГБ суммарно за всё время.",
         "🌱", "sharing", "total_upload", GIB, "bytes",
     ),
     _item(
@@ -71,7 +71,7 @@ CATALOG: list[dict[str, Any]] = [
         "👑", "sharing", "max_torrent_upload", 500 * GIB, "bytes",
     ),
     _item(
-        "philanthropist", "Меценат", "Раздать 1 ТБ суммарно по всем торрентам.",
+        "philanthropist", "Меценат", "Раздать 1 ТБ суммарно за всё время.",
         "😇", "sharing", "total_upload", TIB, "bytes",
     ),
     _item(
@@ -88,15 +88,15 @@ CATALOG: list[dict[str, Any]] = [
     ),
     # --- downloading -----------------------------------------------------
     _item(
-        "courier", "Курьер", "Скачать 100 ГБ суммарно.",
+        "courier", "Курьер", "Скачать 100 ГБ суммарно за всё время.",
         "📦", "download", "total_download", 100 * GIB, "bytes",
     ),
     _item(
-        "plyushkin", "Плюшкин", "Скачать 500 ГБ суммарно. Место на диске ещё осталось?",
+        "plyushkin", "Плюшкин", "Скачать 500 ГБ суммарно за всё время. Место на диске ещё осталось?",
         "🗃️", "download", "total_download", 500 * GIB, "bytes",
     ),
     _item(
-        "collector", "Коллекционер", "Скачать 1 ТБ суммарно.",
+        "collector", "Коллекционер", "Скачать 1 ТБ суммарно за всё время — удалённые торренты тоже считаются.",
         "🏆", "download", "total_download", TIB, "bytes",
     ),
     _item(
@@ -198,6 +198,7 @@ class AchievementTracker:
         self.active_peak = 0
         self.burst_adds = 0
         self._adds: list[float] = []
+        self.ledger: dict[str, dict[str, Any]] = {}
         self.flags: dict[str, bool] = {"sneaky": False}
         self._last_tick = 0.0
         self._last_save = time.time()
@@ -222,6 +223,17 @@ class AchievementTracker:
                         self.unlocked[key] = float(ts)
                     except Exception:
                         self.unlocked[key] = time.time()
+        ledger = raw.get("ledger")
+        if isinstance(ledger, dict):
+            for tid, rec in ledger.items():
+                if not isinstance(tid, str) or not isinstance(rec, dict):
+                    continue
+                self.ledger[tid] = {
+                    "downloaded": max(0, int(_num(rec.get("downloaded")))),
+                    "uploaded": max(0, int(_num(rec.get("uploaded")))),
+                    "done": bool(rec.get("done")),
+                    "big": bool(rec.get("big")),
+                }
         stats = raw.get("stats")
         if not isinstance(stats, dict):
             return
@@ -246,6 +258,7 @@ class AchievementTracker:
         return {
             "version": 1,
             "unlocked": dict(self.unlocked),
+            "ledger": {tid: dict(self.ledger[tid]) for tid in sorted(self.ledger)},
             "stats": {
                 "app_seconds": round(self.app_seconds, 3),
                 "mode_seconds": {k: round(v, 3) for k, v in self.mode_seconds.items()},
@@ -339,6 +352,58 @@ class AchievementTracker:
         if count > self.active_peak:
             self.active_peak = count
             self._dirty = True
+
+    # -- cumulative ledger -------------------------------------------------
+
+    def sync_ledger(self, torrents: list[dict[str, Any]]) -> None:
+        """Remember lifetime counters of every torrent ever seen.
+
+        The engine only reports torrents that are currently loaded, and
+        deleting a torrent also removes its resume data.  Without this ledger
+        the bytes of a removed torrent would vanish from cumulative
+        achievements ("Курьер", "Коллекционер", "Меценат", ...), making a
+        terabyte impossible to reach on a normal disk.  Values are stored as
+        maxima per info-hash, so re-adding the same torrent never counts the
+        same bytes twice.
+        """
+        for item in torrents:
+            tid = str(item.get("id") or "")
+            if not tid:
+                continue
+            down = max(0, int(item.get("downloaded") or 0))
+            up = max(0, int(item.get("uploaded") or 0))
+            done = bool(item.get("completed"))
+            big = bool(item.get("big"))
+            rec = self.ledger.get(tid)
+            if rec is None:
+                if down <= 0 and up <= 0 and not done:
+                    continue
+                self.ledger[tid] = {"downloaded": down, "uploaded": up, "done": done, "big": big}
+                self._dirty = True
+                continue
+            if down > rec["downloaded"]:
+                rec["downloaded"] = down
+                self._dirty = True
+            if up > rec["uploaded"]:
+                rec["uploaded"] = up
+                self._dirty = True
+            if done and not rec["done"]:
+                rec["done"] = True
+                self._dirty = True
+            if big and not rec["big"]:
+                rec["big"] = True
+                self._dirty = True
+
+    def lifetime_totals(self) -> dict[str, Any]:
+        """Cumulative byte counters across current and removed torrents."""
+        rows = list(self.ledger.values())
+        return {
+            "uploaded": sum(int(r["uploaded"]) for r in rows),
+            "downloaded": sum(int(r["downloaded"]) for r in rows),
+            "max_uploaded": max((int(r["uploaded"]) for r in rows), default=0),
+            "completed_any": any(bool(r["done"]) for r in rows),
+            "completed_big": any(bool(r["big"]) for r in rows),
+        }
 
     # -- evaluation --------------------------------------------------------
 
