@@ -290,7 +290,9 @@
     }
     if (S.selected === id) NB.closeDetails();
     NB.removeCardAnimated(id);
-    NB.toast('info', deleteFiles ? 'Торрент и файлы удалены' : 'Торрент убран из списка', 'Файлы остались на диске.');
+    NB.toast('info',
+      deleteFiles ? 'Торрент и файлы удалены' : 'Торрент убран из списка',
+      deleteFiles ? 'Файлы торрента удалены с диска.' : 'Файлы остались на диске.');
     NB.pollSoon(70);
   }
 
@@ -514,6 +516,8 @@
     if (!body) return;
     NB.updateAchBadge(data);
     if (!data) {
+      body._achStruct = '';
+      body._achEls = null;
       setHTML(body, '<div class="det-empty">Достижения появятся, когда движок запустится.</div>');
       return;
     }
@@ -522,6 +526,37 @@
     setStyle($('#achProgressBar'), 'width', (data.percent || 0) + '%');
 
     var cats = data.categories || [];
+    // Structure = everything that changes card markup. Numeric progress
+    // changes on every snapshot, so it is patched in place below instead of
+    // rebuilding the whole grid (which would reset hover/animation state).
+    var struct = String(data.unlocked) + '/' + String(data.total);
+    var live = [];
+    for (var sc = 0; sc < cats.length; sc++) {
+      var scat = cats[sc];
+      var sitems = scat.items || [];
+      var sdone = 0;
+      for (var sn = 0; sn < sitems.length; sn++) if (sitems[sn].unlocked) sdone++;
+      struct += '|' + scat.title + ':' + sdone + '/' + sitems.length;
+      for (var si = 0; si < sitems.length; si++) {
+        var sit = sitems[si];
+        struct += '|' + sit.id + ':' + (sit.unlocked ? '1' + (sit.unlocked_at || '') : (sit.secret ? 's' : '0')) + ':' + sit.unit + ':' + sit.target + ':' + sit.title + ':' + sit.desc + ':' + sit.icon;
+        if (!sit.unlocked && !sit.secret && sit.unit !== 'bool') live.push(sit);
+      }
+    }
+
+    if (body._achStruct === struct && body._achEls) {
+      for (var li = 0; li < live.length; li++) {
+        var lit = live[li];
+        var els = body._achEls[lit.id];
+        if (!els) continue;
+        setText(els.state, (lit.percent || 0) + '%');
+        setStyle(els.fill, 'width', (lit.percent || 0) + '%');
+        setText(els.val, fmtAchValue(lit.unit, lit.progress) + ' / ' + fmtAchValue(lit.unit, lit.target));
+      }
+      return;
+    }
+    body._achStruct = struct;
+
     var html = '';
     for (var c = 0; c < cats.length; c++) {
       var cat = cats[c];
@@ -552,7 +587,7 @@
             '<span class="ach-val">' + esc(valText) + '</span></div>';
         }
         html +=
-          '<div class="' + cls + '">' +
+          '<div class="' + cls + '" data-ach-id="' + esc(it.id) + '">' +
             '<div class="ach-icon">' + esc(it.icon) + '</div>' +
             '<div class="ach-info">' +
               '<div class="ach-title-row"><b>' + esc(it.title) + '</b>' + state + '</div>' +
@@ -564,6 +599,16 @@
       html += '</div></section>';
     }
     setHTML(body, html || '<div class="det-empty">Пока нет ни одного достижения.</div>');
+    body._achEls = {};
+    var cards = body.querySelectorAll('.ach-card[data-ach-id]');
+    for (var k = 0; k < cards.length; k++) {
+      var card = cards[k];
+      body._achEls[card.dataset.achId] = {
+        state: card.querySelector('.ach-state'),
+        fill: card.querySelector('.ach-bar-fill'),
+        val: card.querySelector('.ach-val')
+      };
+    }
   };
 
   NB.openAchievements = function () {

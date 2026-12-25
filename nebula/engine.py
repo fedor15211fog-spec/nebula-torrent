@@ -620,9 +620,18 @@ class TorrentEngine:
 
     def remove(self, key: str, delete_files: bool = False) -> None:
         with self._lock:
-            entry = self._entries.pop(key, None)
+            entry = self._entries.get(key)
             if entry is None:
                 return
+            # Capture the very latest counters before the handle disappears:
+            # otherwise bytes moved since the last snapshot would be lost from
+            # the lifetime ledger.
+            try:
+                row = self._ledger_row(key, self._torrent_dict(key, entry))
+                self._achievements.sync_ledger([row])
+            except Exception:
+                pass
+            self._entries.pop(key, None)
             self._resume_buffers.pop(key, None)
             self._resume_gen.pop(key, None)
             self._recheck_pending.discard(key)
@@ -696,17 +705,18 @@ class TorrentEngine:
         with self._lock:
             entry = self._entry(key)
             previous = entry.mode
+            if mode == previous:
+                return
             entry.mode = mode
             self._apply_mode(entry)
             self._dirty = True
-            if mode != previous:
-                completed = False
-                try:
-                    st = entry.handle.status()
-                    completed = bool(st.has_metadata and float(st.progress or 0.0) >= 0.9995)
-                except Exception:
-                    pass
-                self._achievements.note_mode_switch(mode, completed)
+            completed = False
+            try:
+                st = entry.handle.status()
+                completed = bool(st.has_metadata and float(st.progress or 0.0) >= 0.9995)
+            except Exception:
+                pass
+            self._achievements.note_mode_switch(mode, completed)
             try:
                 name = entry.handle.status().name or key[:16]
             except Exception:
@@ -894,6 +904,23 @@ class TorrentEngine:
             "magnet": entry.magnet,
         }
 
+    @staticmethod
+    def _ledger_row(key: str, t: dict[str, Any]) -> dict[str, Any]:
+        wanted = int(t.get("wanted") or 0)
+        completed = bool(
+            t.get("has_metadata")
+            and wanted > 0
+            and int(t.get("done") or 0) >= wanted
+            and float(t.get("progress") or 0.0) >= 0.999
+        )
+        return {
+            "id": t.get("id") or key,
+            "downloaded": int(t.get("downloaded") or 0),
+            "uploaded": int(t.get("uploaded") or 0),
+            "completed": completed,
+            "big": completed and max(int(t.get("total") or 0), wanted) >= 50 * GIB,
+        }
+
     def _achievement_facts(self, torrents: list[dict[str, Any]], now: float) -> dict[str, Any]:
         """Numbers the achievement catalog is checked against."""
         ach = self._achievements
@@ -903,30 +930,21 @@ class TorrentEngine:
         down_rate = 0
         up_rate = 0
         slow_downloading = False
+        normal_transferring = False
         rows: list[dict[str, Any]] = []
         for t in torrents:
             state = t.get("state") or ""
+            mode = t.get("mode") or MODE_NORMAL
             if state not in ("paused", "error"):
                 active += 1
-                modes_active.add(t.get("mode") or MODE_NORMAL)
-            wanted = int(t.get("wanted") or 0)
-            completed = bool(
-                t.get("has_metadata")
-                and wanted > 0
-                and int(t.get("done") or 0) >= wanted
-                and float(t.get("progress") or 0.0) >= 0.999
-            )
-            rows.append(
-                {
-                    "id": t.get("id") or "",
-                    "downloaded": int(t.get("downloaded") or 0),
-                    "uploaded": int(t.get("uploaded") or 0),
-                    "completed": completed,
-                    "big": completed and max(int(t.get("total") or 0), wanted) >= 50 * GIB,
-                }
-            )
+                modes_active.add(mode)
             d = int(t.get("down") or 0)
             u = int(t.get("up") or 0)
+            # "Дзен-баланс" only counts exchange happening in balanced mode,
+            # not traffic of another torrent in upload/download-only mode.
+            if state not in ("paused", "error") and mode == MODE_NORMAL and (d > 0 or u > 0):
+                normal_transferring = True
+            rows.append(self._ledger_row(t.get("id") or "", t))
             down_rate += d
             up_rate += u
             peak_now = max(peak_now, d, u)
@@ -944,7 +962,7 @@ class TorrentEngine:
             int(t.get("down_limit") or 0) > 0 for t in torrents
         )
         transferring = down_rate > 0 or up_rate > 0
-        ach.tick(now, modes_active, transferring)
+        ach.tick(now, modes_active, normal_transferring)
         ach.note_peak_speed(peak_now)
         ach.note_active(active)
         excluded = 0
@@ -1161,7 +1179,6 @@ class TorrentEngine:
                     progress = list(handle.file_progress())
                 except Exception:
                     progress = []
-                pieces_per_file = info.map_file(0, 0, 0).piece if count else 0  # noqa: F841
                 for i in range(count):
                     size = int(fs.file_size(i))
                     done = int(progress[i]) if i < len(progress) else 0

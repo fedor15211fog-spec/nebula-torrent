@@ -71,7 +71,16 @@ class Config:
         for key in ("port", "max_download_kb", "max_upload_kb", "max_connections",
                     "window_width", "window_height"):
             self.data[key] = self._clamp(key, self.data[key])
-        Path(self.data["download_dir"]).mkdir(parents=True, exist_ok=True)
+        try:
+            Path(self.data["download_dir"]).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            # Unavailable drive (e.g. a disconnected USB/network disk) must
+            # never stop the app from starting: fall back to the default dir.
+            self.data["download_dir"] = DEFAULTS["download_dir"]
+            try:
+                Path(self.data["download_dir"]).mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass
 
     def save(self) -> None:
         with self._lock:
@@ -108,7 +117,11 @@ class Config:
                     value = self._clamp(key, value)
                 elif key == "download_dir":
                     value = str(Path(value).expanduser())
-                    Path(value).mkdir(parents=True, exist_ok=True)
+                    try:
+                        Path(value).mkdir(parents=True, exist_ok=True)
+                    except OSError:
+                        # Keep the chosen path; the dir may appear later.
+                        pass
                 self.data[key] = value
             self.save()
             return dict(self.data)

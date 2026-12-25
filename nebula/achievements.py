@@ -208,12 +208,27 @@ class AchievementTracker:
 
     # -- persistence -------------------------------------------------------
 
-    def load(self) -> None:
+    def _backup_path(self) -> Path:
+        return self.path.with_name(self.path.stem + ".backup" + self.path.suffix)
+
+    @staticmethod
+    def _read_json(path: Path) -> dict[str, Any] | None:
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
-            return
-        if not isinstance(raw, dict):
+            return None
+        return raw if isinstance(raw, dict) else None
+
+    def load(self) -> None:
+        raw = self._read_json(self.path)
+        if raw is None:
+            raw = self._read_json(self._backup_path())
+            if raw is not None:
+                # Main file is missing/corrupt: recover the last good copy and
+                # let the next save put it back in place.
+                self._force_save = True
+                _log(self.path.parent, "achievements: main file unreadable, restored from backup")
+        if raw is None:
             return
         unlocked = raw.get("unlocked")
         if isinstance(unlocked, dict):
@@ -276,10 +291,15 @@ class AchievementTracker:
     def save(self, force: bool = False) -> bool:
         if not self._dirty and not force and not self._force_save:
             return False
+        payload = json.dumps(self.to_dict(), ensure_ascii=False, indent=1)
         try:
-            atomic_write(self.path, json.dumps(self.to_dict(), ensure_ascii=False, indent=1))
+            atomic_write(self.path, payload)
         except Exception:
             return False
+        try:
+            atomic_write(self._backup_path(), payload)
+        except Exception:
+            pass
         self._dirty = False
         self._force_save = False
         self._last_save = time.time()
@@ -480,6 +500,14 @@ class AchievementTracker:
             "percent": int(round(100 * unlocked_count / total)) if total else 0,
             "categories": categories,
         }
+
+
+def _log(dirpath: Path, message: str) -> None:
+    try:
+        with open(dirpath / "nebula.log", "a", encoding="utf-8") as fh:
+            fh.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {message}\n")
+    except Exception:
+        pass
 
 
 def _num(value: Any) -> float:
